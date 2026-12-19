@@ -199,3 +199,16 @@ export function guessFen(placement, side) {
   return `${placement} ${side} ${castle || "-"} - 0 1`;
 }
 export function squareName(r, c, whiteAtBottom) { return whiteAtBottom ? FILES[c] + (8 - r) : FILES[7 - c] + (r + 1); }
+
+/** Which way up is the board? White's pieces are normally nearer the bottom edge if White is at the bottom.
+ *  (Square colours look the same either way up, so the pieces are the clue.) */
+export function whiteAtBottom(grid) {
+  let sw = 0, nw = 0, sb = 0, nb = 0;
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const ch = grid[r][c];
+    if (ch === ".") continue;
+    if (ch === ch.toUpperCase()) { sw += r; nw++; } else { sb += r; nb++; }
+  }
+  if (!nw || !nb) return true;
+  return sw / nw >= sb / nb;
+}

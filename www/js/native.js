@@ -27,11 +27,16 @@ export function initNative(S) {
   };
   $("bubbleStop").onclick = async () => { await P.stop(); setTimeout(refresh, 300); };
 
+  // keep taught boards where the bubble can read them too
+  window.__saveProfileNative = (key, json) => { try { P.saveProfile({ key, json }); } catch (e) { /* ignore */ } };
+  try { for (const src of ["camera", "screen", "photo"]) { const j = localStorage.getItem("cc_profile_" + src); if (j) P.saveProfile({ key: src, json: j }); } } catch (e) { /* ignore */ }
+
   async function pending() {
     try {
       const r = await P.takePending();
       let run = null;
       if (r.mode === "screen" && r.image) run = () => { window.__fromBubble = true; openWithImage(r.image, "screen"); };
+      else if (r.mode === "teach" && r.image) run = () => { window.__fromBubble = false; openWithImage(r.image, "screen", true); };
       else if (r.mode === "camera") run = () => { window.__fromBubble = false; openCamera(); };
       if (!run) return;
       // the warning page always comes first when the app is starting up

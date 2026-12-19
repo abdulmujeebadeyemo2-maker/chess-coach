@@ -98,7 +98,7 @@ public class BubblePlugin extends Plugin {
         String mode = BubbleService.pendingMode;
         BubbleService.pendingMode = null;
         o.put("mode", mode == null ? "" : mode);
-        if ("screen".equals(mode)) {
+        if ("screen".equals(mode) || "teach".equals(mode)) {
             File f = new File(getContext().getCacheDir(), "screen.jpg");
             if (f.exists()) {
                 try (FileInputStream in = new FileInputStream(f); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -114,6 +114,17 @@ public class BubblePlugin extends Plugin {
             }
         }
         call.resolve(o);
+    }
+
+    /** Keeps a taught board where the hidden analysis page can read it. */
+    @PluginMethod
+    public void saveProfile(PluginCall call) {
+        String key = call.getString("key", "");
+        String json = call.getString("json", "");
+        if (key != null && !key.isEmpty() && json != null) {
+            getContext().getSharedPreferences("cc", Context.MODE_PRIVATE).edit().putString("profile_" + key, json).apply();
+        }
+        call.resolve();
     }
 
     /** Shows a short note next to the bubble (the best move and why). */

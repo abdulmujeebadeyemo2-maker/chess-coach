@@ -25,7 +25,9 @@ GitHub builds the APK for you, the same way as Philocode:
 1. Put this folder in a new private GitHub repo and push.
 2. Actions tab > "Build Android app" (about 5 to 10 minutes). Download **ChessCoach-APK**, unzip, install `ChessCoach-debug.apk`.
 3. Open the app > Floating bubble card > **Start bubble**. Allow "Display over other apps" (come back and tap Start again), then allow screen capture.
-4. In any app, tap the bubble: **Read screen** (takes a picture of the screen, opens Chess Coach, reads the board, then the best move and reason appear in a card beside the bubble), **Use camera** (opens the camera scanner for a board on another screen or a real board), **Open app**, **Stop bubble**.
+4. Teach it once: in your chess app start a new game, tap the bubble > **Learn this board**. Chess Coach opens with that picture; choose where White is and press Go.
+5. After that, in any app, tap the bubble > **Read screen**. It reads the board in the background (no app switch), shows the best move and one reason in a card beside the bubble, and draws a green arrow over the screen for about 12 seconds. It assumes the side at the bottom of the screen is the one to move. Other menu items: **Use camera** (opens the camera scanner), **Open app**, **Stop bubble**.
+6. If the background reading fails, it opens Chess Coach with the picture so you can fix the squares.
 
 The bubble code (`android-native/java`) could not be compiled where it was written. If the GitHub build fails, open the failed run, copy the red error lines and send them to Claude.
 

@@ -1,5 +1,5 @@
 import { Chess } from "../vendor/chess.js";
-import { loadCV, findBoard, warp, teach, read, gridToPlacement, placementToGrid, guessFen } from "./vision.js";
+import { loadCV, findBoard, warp, teach, read, gridToPlacement, placementToGrid, guessFen, whiteAtBottom } from "./vision.js";
 
 const $ = (id) => document.getElementById(id);
 const GLYPH = { k: "\u265A", q: "\u265B", r: "\u265C", b: "\u265D", n: "\u265E", p: "\u265F" };
@@ -11,7 +11,7 @@ const st = { source: "photo", img: document.createElement("canvas"), corners: nu
 const show = (name) => { for (const id of ["scanStart", "scanPick", "scanFix"]) $(id).classList.toggle("hidden", id !== name); };
 const profileKey = () => "cc_profile_" + st.source;
 const getProfile = () => { try { return JSON.parse(localStorage.getItem(profileKey())); } catch { return null; } };
-const saveProfile = (p) => { try { localStorage.setItem(profileKey(), JSON.stringify(p)); return true; } catch { return false; } };
+const saveProfile = (p) => { try { const j = JSON.stringify(p); localStorage.setItem(profileKey(), j); if (window.__saveProfileNative) window.__saveProfileNative(st.source, j); return true; } catch { return false; } };
 
 function stopStream() { if (st.stream) { st.stream.getTracks().forEach((t) => t.stop()); st.stream = null; } $("scanVideo").classList.add("hidden"); $("scanShot").classList.add("hidden"); }
 
@@ -54,7 +54,8 @@ $("scanCorners").onclick = startPicking;
 $("scanRotate").onclick = () => { if (st.corners) { st.corners = [st.corners[1], st.corners[2], st.corners[3], st.corners[0]]; draw(); } };
 
 async function go() {
-  st.wab = $("scanOrient").value === "bottom";
+  const orient = $("scanOrient").value;
+  st.wab = orient !== "top";
   const saved = getProfile() || (st.session && st.session[st.source]);
   if ($("scanMode").value === "read" && $("scanSame").checked && saved && saved.corners) {
     st.corners = saved.corners.map((q) => ({ x: q.x * st.img.width, y: q.y * st.img.height })); draw();
@@ -62,6 +63,7 @@ async function go() {
   if (!st.corners) { $("scanMsg").textContent = "Set the four corners first."; return; }
   const warped = warp(st.cv, st.img, st.corners);
   if ($("scanMode").value === "teach") {
+    if (orient === "auto") { $("scanMsg").textContent = "To teach, say where the white pieces are: bottom or top."; return; }
     const p = teach(warped, st.wab);
     p.corners = st.corners.map((q) => ({ x: q.x / st.img.width, y: q.y / st.img.height }));
     const ok = saveProfile(p);
@@ -72,7 +74,9 @@ async function go() {
   }
   const profile = getProfile() || (st.session && st.session[st.source]);
   if (!profile) { $("scanMsg").textContent = `Teach the ${st.source} board first: take a picture of the starting position and set "This picture shows" to the starting position.`; return; }
-  const res = read(warped, profile, st.wab);
+  let res = read(warped, profile, true);
+  if (orient === "auto") st.wab = whiteAtBottom(res.grid);
+  else if (!st.wab) res = read(warped, profile, false);
   st.grid = res.grid.map((r) => [...r]); st.unsure = res.unsure.map(([r, c]) => r * 8 + c);
   renderFix();
   show("scanFix");
@@ -148,8 +152,9 @@ $("scanClose").onclick = close;
 
 export function initScan(onPosition) { st.onPosition = onPosition; $("btnScan").onclick = () => { show("scanStart"); $("scanDlg").classList.remove("hidden"); }; }
 /** Used by the Android bubble: open the dialog with a picture that was already taken. */
-export function openWithImage(dataUrl, source) {
+export function openWithImage(dataUrl, source, teachMode) {
   st.source = source; $("scanDlg").classList.remove("hidden");
+  if (teachMode) { $("scanMode").value = "teach"; $("scanOrient").value = "bottom"; }
   const im = new Image(); im.onload = () => setImage(im, im.naturalWidth, im.naturalHeight); im.src = dataUrl;
 }
 export function openCamera() { $("scanDlg").classList.remove("hidden"); show("scanStart"); $("srcCamera").click(); }
