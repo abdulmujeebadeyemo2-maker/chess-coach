@@ -1,0 +1,6 @@
+{
+  "appId": "com.codeda.chesscoach",
+  "appName": "Chess Coach",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

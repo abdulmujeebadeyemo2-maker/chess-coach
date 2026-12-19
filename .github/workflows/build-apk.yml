@@ -1,0 +1,47 @@
+name: Build Android app
+
+# Builds a debug APK you can install on your own phone. Run it from the Actions tab, or it runs on every push.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install packages
+        run: npm install --no-audit --no-fund
+
+      - name: Create the Android project
+        run: npx cap add android
+
+      - name: Add the bubble, icons and permissions
+        run: python3 scripts/patch_android.py
+
+      - name: Copy the web app into Android
+        run: npx cap sync android
+
+      - name: Build the APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ChessCoach-debug.apk
+
+      - name: Keep the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChessCoach-APK
+          path: android/app/build/outputs/apk/debug/ChessCoach-debug.apk
