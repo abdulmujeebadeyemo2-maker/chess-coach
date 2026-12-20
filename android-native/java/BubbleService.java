@@ -10,6 +10,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Region;
+import android.graphics.RectF;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -33,6 +36,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -44,6 +48,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -72,9 +77,15 @@ public class BubbleService extends Service {
 
     private WindowManager wm;
     private WindowManager.LayoutParams lp;
-    private LinearLayout root, menu;
+    private LinearLayout root, menu, card, cMoveRow;
     private ImageView bubble;
-    private TextView card;
+    private TextView cMove, cEval, cReason, cFoot;
+    private boolean cardIsResult;
+
+    // palette (same navy and blue as the Codeda mark)
+    private static final int C_BG = Color.parseColor("#0E1726"), C_EDGE = Color.parseColor("#22314A"), C_BLUE = Color.parseColor("#3B82F6"),
+            C_TEXT = Color.parseColor("#F1F5F9"), C_MUTED = Color.parseColor("#93A4BF"), C_GREEN = Color.parseColor("#22C55E"),
+            C_RED = Color.parseColor("#EF4444"), C_ROW = Color.parseColor("#162238");
 
     private WebView web;                 // hidden page that reads the board and runs the engine
     private boolean webReady;
@@ -135,22 +146,100 @@ public class BubbleService extends Service {
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
-    private TextView pill(String text, View.OnClickListener click) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextColor(Color.WHITE);
-        t.setTextSize(14);
-        t.setPadding(dp(14), dp(9), dp(14), dp(9));
+    private GradientDrawable rounded(int fill, int stroke, int radiusDp) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.parseColor("#141F33"));
-        g.setStroke(dp(1), Color.parseColor("#3B82F6"));
-        g.setCornerRadius(dp(18));
-        t.setBackground(g);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        p.topMargin = dp(6);
-        t.setLayoutParams(p);
-        t.setOnClickListener(click);
+        g.setColor(fill);
+        if (stroke != 0) g.setStroke(dp(1), stroke);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private TextView label(String text, int sizeSp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextSize(sizeSp); t.setTextColor(color);
+        if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         return t;
+    }
+
+    /** Small drawn icons for the menu (so nothing depends on which symbols a phone's font has). */
+    private class IconView extends View {
+        final int kind; final int color; final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        IconView(Context c, int kind, int color) {
+            super(c); this.kind = kind; this.color = color;
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
+        }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), cx = w / 2, cy = getHeight() / 2, s = w * 0.2f;
+            p.setStyle(Paint.Style.FILL); p.setColor(Color.argb(46, Color.red(color), Color.green(color), Color.blue(color)));
+            c.drawCircle(cx, cy, w / 2, p);
+            p.setStyle(Paint.Style.STROKE); p.setColor(color);
+            switch (kind) {
+                case 0: {                                   // four corners of a board
+                    float e = s * 1.2f, l = s * 0.8f;
+                    float[][] pts = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+                    for (float[] q : pts) {
+                        float x = cx + q[0] * e, y = cy + q[1] * e;
+                        c.drawLine(x, y, x - q[0] * l, y, p); c.drawLine(x, y, x, y - q[1] * l, p);
+                    }
+                    break;
+                }
+                case 1: {                                   // quick (bolt)
+                    Path b = new Path();
+                    b.moveTo(cx + s * 0.3f, cy - s * 1.3f); b.lineTo(cx - s * 0.7f, cy + s * 0.2f); b.lineTo(cx, cy + s * 0.2f);
+                    b.lineTo(cx - s * 0.3f, cy + s * 1.3f); b.lineTo(cx + s * 0.7f, cy - s * 0.2f); b.lineTo(cx, cy - s * 0.2f); b.close();
+                    c.drawPath(b, p);
+                    break;
+                }
+                case 2:                                     // camera
+                    c.drawRoundRect(new RectF(cx - s * 1.3f, cy - s * 0.8f, cx + s * 1.3f, cy + s * 1.0f), dp(3), dp(3), p);
+                    c.drawCircle(cx, cy + s * 0.1f, s * 0.5f, p);
+                    break;
+                case 3:                                     // open (arrow up and right)
+                    c.drawLine(cx - s, cy + s, cx + s, cy - s, p);
+                    c.drawLine(cx + s * 0.1f, cy - s, cx + s, cy - s, p); c.drawLine(cx + s, cy - s, cx + s, cy - s * 0.1f, p);
+                    break;
+                default:                                    // stop (cross)
+                    c.drawLine(cx - s, cy - s, cx + s, cy + s, p); c.drawLine(cx + s, cy - s, cx - s, cy + s, p);
+            }
+        }
+    }
+
+    private View menuRow(int icon, int color, String title, String sub, View.OnClickListener click, boolean divider) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(16), dp(10));
+        row.addView(new IconView(this, icon, color), new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(label(title, 15, icon == 4 ? C_RED : C_TEXT, true));
+        if (sub != null) col.addView(label(sub, 12, C_MUTED, false));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        cp.leftMargin = dp(12);
+        row.addView(col, cp);
+        row.setOnClickListener(click);
+        row.setOnTouchListener((v, e) -> { if (e.getAction() == MotionEvent.ACTION_DOWN) v.setBackgroundColor(C_ROW); else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) v.setBackgroundColor(Color.TRANSPARENT); return false; });
+        return row;
+    }
+
+    private LinearLayout header(boolean withClose) {
+        LinearLayout h = new LinearLayout(this);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.ic_mark);
+        h.addView(mark, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView t = label("Chess Coach", 12, C_MUTED, true);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tp.leftMargin = dp(8);
+        h.addView(t, tp);
+        if (withClose) {
+            TextView x = label("\u00D7", 22, C_MUTED, false);
+            x.setPadding(dp(10), 0, 0, 0);
+            x.setOnClickListener(v -> hideCard.run());
+            h.addView(x);
+        }
+        return h;
     }
 
     private void buildBubble() {
@@ -164,33 +253,61 @@ public class BubbleService extends Service {
         GradientDrawable ring = new GradientDrawable();
         ring.setShape(GradientDrawable.OVAL);
         ring.setColor(Color.parseColor("#0B1320"));
-        ring.setStroke(dp(2), Color.parseColor("#3B82F6"));
+        ring.setStroke(dp(2), C_BLUE);
         bubble.setBackground(ring);
+        if (Build.VERSION.SDK_INT >= 21) bubble.setElevation(dp(6));
         root.addView(bubble, new LinearLayout.LayoutParams(dp(58), dp(58)));
 
+        // the menu: one dark panel, a row for each choice
         menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setBackground(rounded(C_BG, C_EDGE, 20));
+        menu.setPadding(0, dp(12), 0, dp(6));
         menu.setVisibility(View.GONE);
-        menu.addView(pill("Read screen", v -> { hideMenu(); captureScreen("read"); }));
-        menu.addView(pill("Use camera", v -> { hideMenu(); pendingMode = "camera"; openApp(); }));
-        menu.addView(pill("Open app", v -> { hideMenu(); openApp(); }));
-        menu.addView(pill("Stop bubble", v -> stopSelf()));
-        root.addView(menu);
+        LinearLayout mh = header(false);
+        mh.setPadding(dp(16), 0, dp(16), dp(8));
+        menu.addView(mh);
+        menu.addView(menuRow(0, C_BLUE, "Mark board and read", "Drag the four corners, then read", v -> { hideMenu(); captureScreen("pick"); }, true));
+        menu.addView(menuRow(1, C_GREEN, "Read same spot", "Uses the corners you marked", v -> { hideMenu(); captureScreen("read"); }, true));
+        menu.addView(menuRow(2, Color.parseColor("#F59E0B"), "Use camera", "Point at a real board", v -> { hideMenu(); pendingMode = "camera"; openApp(); }, true));
+        menu.addView(menuRow(3, Color.parseColor("#A78BFA"), "Open app", null, v -> { hideMenu(); openApp(); }, true));
+        menu.addView(menuRow(4, C_RED, "Stop bubble", null, v -> stopSelf(), false));
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(262), LinearLayout.LayoutParams.WRAP_CONTENT);
+        mp.topMargin = dp(8);
+        root.addView(menu, mp);
 
-        card = new TextView(this);
-        card.setTextColor(Color.WHITE);
-        card.setTextSize(14);
-        card.setMaxWidth(dp(260));
-        card.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable cg = new GradientDrawable();
-        cg.setColor(Color.parseColor("#141F33"));
-        cg.setStroke(dp(1), Color.parseColor("#25344D"));
-        cg.setCornerRadius(dp(12));
-        card.setBackground(cg);
+        // the answer card: big move, coloured score, one-line reason
+        card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(C_BG, C_EDGE, 20));
+        card.setPadding(dp(16), dp(12), dp(16), dp(14));
         card.setVisibility(View.GONE);
-        card.setOnClickListener(v -> { card.setVisibility(View.GONE); openApp(); });
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cp.topMargin = dp(6);
+        card.addView(header(true));
+        cMoveRow = new LinearLayout(this);
+        cMoveRow.setOrientation(LinearLayout.HORIZONTAL);
+        cMoveRow.setGravity(Gravity.CENTER_VERTICAL);
+        cMove = label("", 32, C_TEXT, true);
+        cMoveRow.addView(cMove);
+        cEval = label("", 13, C_GREEN, true);
+        cEval.setPadding(dp(10), dp(3), dp(10), dp(3));
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ep.leftMargin = dp(12);
+        cMoveRow.addView(cEval, ep);
+        LinearLayout.LayoutParams mr = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        mr.topMargin = dp(6);
+        card.addView(cMoveRow, mr);
+        cReason = label("", 14, Color.parseColor("#CBD5E1"), false);
+        cReason.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rp.topMargin = dp(4);
+        card.addView(cReason, rp);
+        cFoot = label("", 11, C_MUTED, false);
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        fp.topMargin = dp(10);
+        card.addView(cFoot, fp);
+        card.setOnClickListener(v -> { if (cardIsResult) { card.setVisibility(View.GONE); openApp(); } });
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(262), LinearLayout.LayoutParams.WRAP_CONTENT);
+        cp.topMargin = dp(8);
         root.addView(card, cp);
 
         int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
@@ -221,6 +338,26 @@ public class BubbleService extends Service {
         });
         wm.addView(root, lp);
         buildWeb();
+    }
+
+    /** Fade a panel in. */
+    private void popIn(View v) {
+        v.setAlpha(0f); v.setTranslationY(dp(8));
+        v.setVisibility(View.VISIBLE);
+        v.animate().alpha(1f).translationY(0f).setDuration(170).start();
+    }
+
+    /** After a panel opens, slide the whole bubble group back onto the screen if it hangs off an edge. */
+    private void keepOnScreen() {
+        main.postDelayed(() -> {
+            if (root == null) return;
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            int w = root.getWidth(), h = root.getHeight(), m = dp(8);
+            boolean ch = false;
+            if (lp.y + h > dm.heightPixels - m) { lp.y = Math.max(0, dm.heightPixels - m - h); ch = true; }
+            if (lp.x + w > dm.widthPixels - m) { lp.x = Math.max(0, dm.widthPixels - m - w); ch = true; }
+            if (ch) { try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { } }
+        }, 80);
     }
 
     /* ---------------- hidden page: reads the board and runs the engine ---------------- */
@@ -278,18 +415,22 @@ public class BubbleService extends Service {
     }
 
     private void handleResult(String json) {
-        main.removeCallbacks(analysisTimeout);
         try {
             JSONObject o = new JSONObject(json);
+            boolean partial = o.optBoolean("partial", false);
+            if (!partial) main.removeCallbacks(analysisTimeout);
             String err = o.optString("error", "");
             if (err.isEmpty()) {
-                showText(o.getString("text") + "\nTap here to open the app.");
+                int depth = o.optInt("depth", 0), wanted = o.optInt("wanted", depth), unsure = o.optInt("unsure", 0);
+                String foot = partial ? "Depth " + depth + " of " + wanted + "  ·  thinking deeper..." : "Depth " + depth + "  ·  tap to open the app";
+                if (unsure > 5) foot += "  ·  not sure about " + unsure + " squares";
+                showResult(o.getString("san"), o.optString("eval", ""), o.optString("reason", ""), foot);
                 JSONObject a = o.getJSONObject("arrow");
                 showArrow((float) a.getDouble("x1"), (float) a.getDouble("y1"), (float) a.getDouble("x2"), (float) a.getDouble("y2"));
             } else if (err.equals("teach")) {
                 showText("Could not read the board. Open the app to scan it by hand.");
             } else {
-                String why = err.equals("noboard") ? "I could not find the board." : err.equals("unreadable") ? "I could not read the pieces." : err.equals("invalid") ? "The position I read is not valid." : "Something went wrong (" + err + ").";
+                String why = err.equals("noboard") ? "I could not find the board. Try Mark board and read." : err.equals("unreadable") ? "I could not read the pieces." : err.equals("invalid") ? "The position I read is not valid." : "Something went wrong (" + err + ").";
                 fallbackToApp(why);
             }
         } catch (Exception e) {
@@ -353,21 +494,51 @@ public class BubbleService extends Service {
         if (arrow != null) { try { wm.removeView(arrow); } catch (Exception ignored) { } arrow = null; }
     }
 
-    private void toggleMenu() { menu.setVisibility(menu.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); card.setVisibility(View.GONE); wm.updateViewLayout(root, lp); }
+    private void toggleMenu() {
+        card.setVisibility(View.GONE);
+        if (menu.getVisibility() == View.VISIBLE) { menu.setVisibility(View.GONE); wm.updateViewLayout(root, lp); return; }
+        popIn(menu); wm.updateViewLayout(root, lp); keepOnScreen();
+    }
     private void hideMenu() { menu.setVisibility(View.GONE); wm.updateViewLayout(root, lp); }
 
-    /** Short note next to the bubble, for about 25 seconds. */
+    private void revealCard() {
+        menu.setVisibility(View.GONE);
+        if (card.getVisibility() != View.VISIBLE) popIn(card);
+        wm.updateViewLayout(root, lp); keepOnScreen();
+        main.removeCallbacks(hideCard);
+        main.postDelayed(hideCard, 25000);
+    }
+
+    /** The answer: a big move, a coloured score chip and one line of why. */
+    private void showResult(String move, String eval, String reason, String foot) {
+        if (card == null) return;
+        cardIsResult = true;
+        cMoveRow.setVisibility(View.VISIBLE);
+        cMove.setText(move);
+        int col = eval.startsWith("-") ? C_RED : (eval.equals("+0.0") || eval.isEmpty()) ? C_MUTED : C_GREEN;
+        cEval.setText(eval); cEval.setTextColor(col);
+        cEval.setBackground(rounded(Color.argb(40, Color.red(col), Color.green(col), Color.blue(col)), 0, 12));
+        cEval.setVisibility(eval.isEmpty() ? View.GONE : View.VISIBLE);
+        cReason.setText(reason); cReason.setVisibility(reason.isEmpty() ? View.GONE : View.VISIBLE);
+        cFoot.setText(foot);
+        revealCard();
+    }
+
+    /** A plain note in the same card (progress and short messages). */
+    private void showNote(String text, String foot) {
+        if (card == null) return;
+        cardIsResult = false;
+        cMoveRow.setVisibility(View.GONE);
+        cReason.setText(text); cReason.setVisibility(View.VISIBLE);
+        cFoot.setText(foot == null ? "" : foot); cFoot.setVisibility(foot == null ? View.GONE : View.VISIBLE);
+        revealCard();
+    }
+
+    /** Short note next to the bubble, for about 25 seconds (also used by the app). */
     static void showText(String text) {
         final BubbleService s = instance;
         if (s == null || s.card == null) return;
-        s.main.post(() -> {
-            s.card.setText(text);
-            s.card.setVisibility(View.VISIBLE);
-            s.menu.setVisibility(View.GONE);
-            s.wm.updateViewLayout(s.root, s.lp);
-            s.main.removeCallbacks(s.hideCard);
-            s.main.postDelayed(s.hideCard, 25000);
-        });
+        s.main.post(() -> s.showNote(text, null));
     }
     private final Runnable hideCard = () -> { if (card != null && root != null) { card.setVisibility(View.GONE); wm.updateViewLayout(root, lp); } };
 
@@ -455,29 +626,207 @@ public class BubbleService extends Service {
         });
     }
 
-    /** Read: analyse in the hidden page and show the answer beside the bubble. Learn: open the app to teach it. */
+    /** pick: mark the corners first. read: use the saved corners (or ask for them if none are saved). */
     private void afterCapture(String mode) {
-        if (mode.equals("read") && web != null && webReady) {
-            int depth = 14;
-            try {
-                String d = getSharedPreferences("cc", Context.MODE_PRIVATE).getString("profile_depth", "");
-                if (!d.isEmpty()) depth = Math.max(8, Math.min(30, Integer.parseInt(d.trim())));
-            } catch (Exception ignored) { }
-            // deeper search takes longer, so wait longer before giving up (30 s up to depth 14, then +15 s per level)
-            long wait = 30000L + Math.max(0, depth - 14) * 15000L;
-            showText("Reading the board... (depth " + depth + ")");
-            main.removeCallbacks(analysisTimeout);
-            main.postDelayed(analysisTimeout, wait);
-            web.evaluateJavascript("window.analyse(" + depth + ")", null);
+        if (mode.equals("pick") || mode.equals("read")) {
+            if (web == null || !webReady) { toast("The reader is still starting. Try again in a moment."); return; }
+            if (mode.equals("pick") || savedCorners() == null) openPicker(); else startAnalysis();
         } else {
-            pendingMode = mode.equals("teach") ? "teach" : "screen";
+            pendingMode = "screen";
             openApp();
         }
+    }
+
+    private void startAnalysis() {
+        int depth = 14;
+        try {
+            String d = getSharedPreferences("cc", Context.MODE_PRIVATE).getString("profile_depth", "");
+            if (!d.isEmpty()) depth = Math.max(8, Math.min(30, Integer.parseInt(d.trim())));
+        } catch (Exception ignored) { }
+        // deeper search takes longer, so wait longer before giving up (30 s up to depth 14, then +15 s per level)
+        long wait = 30000L + Math.max(0, depth - 14) * 15000L;
+        showNote("Reading the board...", "Depth " + depth);
+        main.removeCallbacks(analysisTimeout);
+        main.postDelayed(analysisTimeout, wait);
+        web.evaluateJavascript("window.analyse(" + depth + ")", null);
+    }
+
+    /* ---------------- marking the four corners ---------------- */
+
+    /** Saved corners as {x,y} fractions of the screen picture (top-left, top-right, bottom-right, bottom-left), or null. */
+    private float[] savedCorners() {
+        try {
+            String j = getSharedPreferences("cc", Context.MODE_PRIVATE).getString("profile_screen", "");
+            if (j.isEmpty()) return null;
+            JSONArray a = new JSONObject(j).getJSONArray("corners");
+            if (a.length() != 4) return null;
+            float[] f = new float[8];
+            for (int i = 0; i < 4; i++) { f[i * 2] = (float) a.getJSONObject(i).getDouble("x"); f[i * 2 + 1] = (float) a.getJSONObject(i).getDouble("y"); }
+            return f;
+        } catch (Exception e) { return null; }
+    }
+
+    private void saveCorners(float[] f) {
+        try {
+            JSONArray a = new JSONArray();
+            for (int i = 0; i < 4; i++) a.put(new JSONObject().put("x", f[i * 2]).put("y", f[i * 2 + 1]));
+            getSharedPreferences("cc", Context.MODE_PRIVATE).edit().putString("profile_screen", new JSONObject().put("corners", a).toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private FrameLayout picker;
+    private Bitmap pickerBmp;
+
+    /** Four draggable corners over the screen picture, with a magnifier above the finger while you drag. */
+    private class CornerView extends View {
+        final Bitmap bmp; final float[] f;                  // f = x0,y0,...x3,y3 as fractions of the picture
+        int active = -1; float offX, offY, fingerX, fingerY;
+        final Paint img = new Paint(Paint.FILTER_BITMAP_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        CornerView(Context c, Bitmap b, float[] start) { super(c); bmp = b; f = start.clone(); line.setStyle(Paint.Style.STROKE); }
+
+        float vx(int i) { return f[i * 2] * getWidth(); }
+        float vy(int i) { return f[i * 2 + 1] * getHeight(); }
+        float[] at(float u, float v) {                       // point inside the quad, u across and v down (0..1)
+            float tx = f[0] + (f[2] - f[0]) * u, ty = f[1] + (f[3] - f[1]) * u, bx = f[6] + (f[4] - f[6]) * u, by = f[7] + (f[5] - f[7]) * u;
+            return new float[]{(tx + (bx - tx) * v) * getWidth(), (ty + (by - ty) * v) * getHeight()};
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            c.drawBitmap(bmp, null, new Rect(0, 0, w, h), img);
+            Path q = new Path();
+            q.moveTo(vx(0), vy(0)); q.lineTo(vx(1), vy(1)); q.lineTo(vx(2), vy(2)); q.lineTo(vx(3), vy(3)); q.close();
+            c.save();                                         // dim everything outside the board
+            if (Build.VERSION.SDK_INT >= 26) c.clipOutPath(q); else c.clipPath(q, Region.Op.DIFFERENCE);
+            c.drawColor(Color.argb(150, 5, 10, 20));
+            c.restore();
+            line.setStrokeWidth(dp(1)); line.setColor(Color.argb(120, 255, 255, 255));   // the 8 by 8 squares, so you can check they line up
+            for (int i = 1; i < 8; i++) {
+                float[] a = at(i / 8f, 0), b = at(i / 8f, 1), d = at(0, i / 8f), e = at(1, i / 8f);
+                c.drawLine(a[0], a[1], b[0], b[1], line); c.drawLine(d[0], d[1], e[0], e[1], line);
+            }
+            line.setStrokeWidth(dp(2)); line.setColor(C_BLUE);
+            c.drawPath(q, line);
+            for (int i = 0; i < 4; i++) {
+                float r = dp(i == active ? 16 : 13);
+                fill.setStyle(Paint.Style.FILL); fill.setColor(Color.argb(70, 59, 130, 246)); c.drawCircle(vx(i), vy(i), r, fill);
+                line.setStrokeWidth(dp(2)); line.setColor(Color.WHITE); c.drawCircle(vx(i), vy(i), r, line);
+                fill.setColor(Color.WHITE); c.drawCircle(vx(i), vy(i), dp(2), fill);
+            }
+            if (active >= 0) drawLoupe(c);
+        }
+
+        void drawLoupe(Canvas c) {
+            float r = dp(56), x = vx(active), y = vy(active);
+            float cx = Math.max(r + dp(8), Math.min(getWidth() - r - dp(8), x));
+            float cy = y > dp(210) ? y - dp(110) : y + dp(110);
+            float zoom = 3f, half = r / zoom;                 // how much of the screen the loupe shows
+            float sx = bmp.getWidth() / (float) getWidth(), sy = bmp.getHeight() / (float) getHeight();
+            Path circle = new Path(); circle.addCircle(cx, cy, r, Path.Direction.CW);
+            c.save(); c.clipPath(circle);
+            fill.setStyle(Paint.Style.FILL); fill.setColor(C_BG); c.drawCircle(cx, cy, r, fill);
+            c.drawBitmap(bmp, new Rect(Math.round((x - half) * sx), Math.round((y - half) * sy), Math.round((x + half) * sx), Math.round((y + half) * sy)),
+                    new RectF(cx - r, cy - r, cx + r, cy + r), img);
+            line.setStrokeWidth(dp(1)); line.setColor(Color.argb(200, 59, 130, 246));
+            c.drawLine(cx - r, cy, cx + r, cy, line); c.drawLine(cx, cy - r, cx, cy + r, line);
+            c.restore();
+            line.setStrokeWidth(dp(3)); line.setColor(Color.WHITE); c.drawCircle(cx, cy, r, line);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            float x = e.getX(), y = e.getY();
+            switch (e.getAction()) {
+                case MotionEvent.ACTION_DOWN: {
+                    int best = -1; float bd = dp(90);
+                    for (int i = 0; i < 4; i++) { float d = (float) Math.hypot(x - vx(i), y - vy(i)); if (d < bd) { bd = d; best = i; } }
+                    active = best;
+                    if (active >= 0) { offX = vx(active) - x; offY = vy(active) - y; }
+                    invalidate(); return true;
+                }
+                case MotionEvent.ACTION_MOVE:
+                    if (active >= 0) {
+                        f[active * 2] = Math.max(0f, Math.min(1f, (x + offX) / getWidth()));
+                        f[active * 2 + 1] = Math.max(0f, Math.min(1f, (y + offY) / getHeight()));
+                        invalidate();
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+                    active = -1; invalidate(); return true;
+            }
+            return true;
+        }
+    }
+
+    private TextView button(String text, boolean primary, View.OnClickListener click) {
+        TextView b = label(text, 15, primary ? Color.WHITE : C_TEXT, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(18), dp(13), dp(18), dp(13));
+        b.setBackground(primary ? rounded(C_BLUE, 0, 16) : rounded(C_BG, C_EDGE, 16));
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    private void openPicker() {
+        worker.execute(() -> {
+            final Bitmap bmp = BitmapFactory.decodeFile(new File(getCacheDir(), "screen.jpg").getAbsolutePath());
+            main.post(() -> {
+                if (bmp == null || root == null) { toast("Could not open the screen picture."); return; }
+                closePicker();
+                pickerBmp = bmp;
+                float[] start = savedCorners();
+                if (start == null) {                           // first time: a square in the upper middle to drag from
+                    DisplayMetrics dm = getResources().getDisplayMetrics();
+                    float halfW = 0.43f, halfH = halfW * dm.widthPixels / (float) dm.heightPixels, cy = 0.42f;
+                    start = new float[]{0.5f - halfW, cy - halfH, 0.5f + halfW, cy - halfH, 0.5f + halfW, cy + halfH, 0.5f - halfW, cy + halfH};
+                }
+                final CornerView cvw = new CornerView(this, bmp, start);
+                picker = new FrameLayout(this);
+                picker.addView(cvw, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+                LinearLayout hint = new LinearLayout(this);
+                hint.setOrientation(LinearLayout.VERTICAL);
+                hint.setBackground(rounded(Color.argb(235, 14, 23, 38), C_EDGE, 18));
+                hint.setPadding(dp(16), dp(10), dp(16), dp(10));
+                hint.addView(header(false));
+                TextView ht = label("Drag each corner onto a corner of the board. The little squares should line up with the real ones.", 13, Color.parseColor("#CBD5E1"), false);
+                LinearLayout.LayoutParams hp0 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                hp0.topMargin = dp(4);
+                hint.addView(ht, hp0);
+                FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+                hp.setMargins(dp(14), dp(44), dp(14), 0);
+                picker.addView(hint, hp);
+
+                LinearLayout bar = new LinearLayout(this);
+                bar.setOrientation(LinearLayout.HORIZONTAL);
+                bar.addView(button("Cancel", false, v -> closePicker()), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f);
+                gp.leftMargin = dp(10);
+                bar.addView(button("Read this board", true, v -> { saveCorners(cvw.f); closePicker(); startAnalysis(); }), gp);
+                FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+                bp.setMargins(dp(14), 0, dp(14), dp(34));
+                picker.addView(bar, bp);
+
+                int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
+                WindowManager.LayoutParams pp = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        PixelFormat.TRANSLUCENT);
+                pp.gravity = Gravity.TOP | Gravity.START;
+                try { wm.addView(picker, pp); } catch (Exception e) { picker = null; pickerBmp = null; toast("Could not show the corner picker: " + e.getMessage()); return; }
+                root.setVisibility(View.INVISIBLE);
+            });
+        });
+    }
+
+    private void closePicker() {
+        if (picker != null) { try { wm.removeView(picker); } catch (Exception ignored) { } picker = null; }
+        if (pickerBmp != null) { pickerBmp.recycle(); pickerBmp = null; }
+        if (root != null) root.setVisibility(View.VISIBLE);
     }
 
     @Override
     public void onDestroy() {
         hideArrow();
+        closePicker();
         if (web != null) {
             if (web.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) web.getParent()).removeView(web);
             web.destroy(); web = null;

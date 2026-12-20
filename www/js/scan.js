@@ -94,6 +94,9 @@ function showPalette() {
 /** Throws if the position cannot happen in a real game: bad FEN, or the player who just moved left their own king in check. */
 function checkPosition(fen) {
   const c = new Chess(fen), mover = fen.split(" ")[1], other = mover === "w" ? "b" : "w";
+  const ks = []; for (const row of c.board()) for (const sq of row) if (sq && sq.type === "k") ks.push(sq.square);
+  if (ks.length === 2 && Math.abs(ks[0].charCodeAt(0) - ks[1].charCodeAt(0)) <= 1 && Math.abs(Number(ks[0][1]) - Number(ks[1][1])) <= 1) throw new Error("the two kings are next to each other, so some squares are wrong");
+  for (const col of ["w", "b"]) if (c.board().flat().filter((q) => q && q.color === col).length > 16) throw new Error("too many " + (col === "w" ? "white" : "black") + " pieces (more than 16)");
   for (const row of c.board()) for (const sq of row) if (sq && sq.type === "k" && sq.color === other && c.isAttacked(sq.square, mover)) throw new Error("the side that is not to move is in check, so the squares or the side to move are wrong");
 }
 function confirm() {

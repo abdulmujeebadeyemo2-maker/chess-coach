@@ -60,6 +60,9 @@ export function classify(patch) {
   return p;
 }
 
+const FLAT_SD = 3.5;
+const EMPTY = (() => { const e = new Float32Array(13).fill(0.001); e[0] = 0.988; return e; })();
+
 /** Cut the 64 squares out of the straightened board and turn each into a normalised 32x32 grey patch. */
 export function patches(warped) {
   const n = warped.width / 8, tmp = document.createElement("canvas");
@@ -75,6 +78,7 @@ export function patches(warped) {
     const mean = s / 1024; let q = 0;
     for (let i = 0; i < 1024; i++) q += (v[i] - mean) ** 2;
     const sd = Math.sqrt(q / 1024) + 1e-3;
+    v.flat = sd < FLAT_SD;                                  // a plain empty square: no need to ask the network
     for (let i = 0; i < 1024; i++) v[i] = (v[i] - mean) / sd;
     out.push(v);
   }
@@ -109,6 +113,17 @@ export function decodeBoard(probs) {
     const have = []; for (let i = 0; i < 64; i++) if (lab[i] === pawn) have.push(i);
     have.sort((a, b) => probs[b][pawn] - probs[a][pawn]);
     for (const i of have.slice(8)) lab[i] = best(i, (c) => c !== pawn && side(c) !== (pc === 1 ? 2 : 1) || c === 0);
+  }
+
+  for (const pc of [1, 2]) {                                                              // at most 16 pieces a side: drop the least sure extra ones
+    for (;;) {
+      const have = []; for (let i = 0; i < 64; i++) if (side(lab[i]) === pc) have.push(i);
+      if (have.length <= 16) break;
+      const kc = pc === 1 ? idx("K") : idx("k");
+      have.filter((i) => lab[i] !== kc).sort((a, b) => probs[a][lab[a]] - probs[b][lab[b]]);
+      const cand = have.filter((i) => lab[i] !== kc).sort((a, b) => probs[a][lab[a]] - probs[b][lab[b]])[0];
+      lab[cand] = best(cand, (c) => side(c) !== pc);
+    }
   }
 
   const grid = [], unsure = [];
@@ -182,7 +197,7 @@ export function smoothLikeSquares(probs, pl) {
 /** Read a straightened board picture. No teaching needed. fixes = corrections saved earlier (optional). */
 export function readNet(warped, fixes) {
   const pl = patches(warped);
-  let probs = pl.map(classify);
+  let probs = pl.map((p) => (p.flat ? EMPTY : classify(p)));
   if (OPTS.smooth) probs = smoothLikeSquares(probs, pl);
   probs = applyFixes(probs, pl, fixes);
   const res = decodeBoard(probs);
