@@ -792,6 +792,29 @@ public class BubbleService extends Service {
                 LinearLayout.LayoutParams hp0 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                 hp0.topMargin = dp(4);
                 hint.addView(ht, hp0);
+                // which side to give advice for
+                final String[] keys = {"", "w", "b"}, names = {"Auto", "White", "Black"};
+                final String[] chosen = {getSharedPreferences("cc", Context.MODE_PRIVATE).getString("profile_side", "")};
+                final TextView[] seg = new TextView[3];
+                LinearLayout segRow = new LinearLayout(this);
+                segRow.setOrientation(LinearLayout.HORIZONTAL);
+                segRow.setBackground(rounded(Color.parseColor("#0B1320"), C_EDGE, 14));
+                segRow.setPadding(dp(3), dp(3), dp(3), dp(3));
+                final Runnable paint = () -> { for (int i = 0; i < 3; i++) { boolean on = keys[i].equals(chosen[0]); seg[i].setBackground(on ? rounded(C_BLUE, 0, 11) : rounded(Color.TRANSPARENT, 0, 11)); seg[i].setTextColor(on ? Color.WHITE : C_MUTED); } };
+                for (int i = 0; i < 3; i++) {
+                    final int k = i;
+                    seg[i] = label(names[i], 14, C_MUTED, true);
+                    seg[i].setGravity(Gravity.CENTER);
+                    seg[i].setPadding(0, dp(8), 0, dp(8));
+                    seg[i].setOnClickListener(v -> { chosen[0] = keys[k]; getSharedPreferences("cc", Context.MODE_PRIVATE).edit().putString("profile_side", keys[k]).apply(); paint.run(); });
+                    segRow.addView(seg[i], new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                }
+                paint.run();
+                TextView sl = label("Give me the best move for:", 13, Color.parseColor("#CBD5E1"), false);
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                slp.topMargin = dp(10); slp.bottomMargin = dp(6);
+                hint.addView(sl, slp);
+                hint.addView(segRow);
                 FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP);
                 hp.setMargins(dp(14), dp(44), dp(14), 0);
                 picker.addView(hint, hp);

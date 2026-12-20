@@ -85,9 +85,11 @@ async function analyse(depth) {
     const { res, wab } = got;
 
     // the player is at the bottom of the screen and it is their turn
-    const fen = guessFen(gridToPlacement(res.grid, wab), wab ? "w" : "b");
+    let want = ""; try { want = A.getProfile("side") || ""; } catch (e) { want = ""; }      // "w" or "b" if you chose a side, otherwise the player at the bottom
+    const mv = want === "w" || want === "b" ? want : (wab ? "w" : "b");
+    const fen = guessFen(gridToPlacement(res.grid, wab), mv);
     try {
-      const c = new Chess(fen), other = wab ? "b" : "w", mover = wab ? "w" : "b";
+      const c = new Chess(fen), mover = mv, other = mv === "w" ? "b" : "w";
       for (const col of ["w", "b"]) if (c.board().flat().filter((q) => q && q.color === col).length > 16) throw new Error("too many pieces");
       const ks = []; for (const row of c.board()) for (const sq of row) if (sq && sq.type === "k") ks.push(sq.square);
       if (ks.length === 2 && Math.abs(ks[0].charCodeAt(0) - ks[1].charCodeAt(0)) <= 1 && Math.abs(Number(ks[0][1]) - Number(ks[1][1])) <= 1) throw new Error("the kings are next to each other");
