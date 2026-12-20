@@ -3,7 +3,8 @@
 import { Chess } from "../vendor/chess.js";
 import { Engine } from "./engine.js";
 import { explain, describeScore } from "./explain.js";
-import { loadCV, findBoard, warp, read, gridToPlacement, guessFen, whiteAtBottom } from "./vision.js";
+import { loadCV, findBoard, warp, gridToPlacement, guessFen, whiteAtBottom } from "./vision.js";
+import { readNet } from "./recognise.js";
 
 const A = window.Android;
 const send = (o) => { try { A.onResult(JSON.stringify(o)); } catch (e) { /* no bridge */ } };
@@ -27,11 +28,12 @@ function toImage(corners, u, v) {                         // bilinear between th
   return { x: top.x + (bot.x - top.x) * v, y: top.y + (bot.y - top.y) * v };
 }
 
-async function analyse(depth = 12) {
+async function analyse(depth) {
   try {
-    let prof = null;
-    try { prof = JSON.parse(A.getProfile("screen") || "null"); } catch (e) { prof = null; }
-    if (!prof) return send({ error: "teach" });
+    if (!depth) { try { depth = Number(A.getProfile("depth")) || 14; } catch (e) { depth = 14; } }
+    let prof = null, fixes = [];
+    try { prof = JSON.parse(A.getProfile("screen") || "null"); } catch (e) { prof = null; }      // an older saved board place, used only if the board cannot be found
+    try { fixes = JSON.parse(A.getProfile("fixes") || "[]"); } catch (e) { fixes = []; }          // squares you corrected before
 
     const im = await loadImage("shot.jpg?t=" + Date.now());
     const k = Math.min(1, MAX / Math.max(im.naturalWidth, im.naturalHeight));
@@ -40,20 +42,22 @@ async function analyse(depth = 12) {
     cv2.getContext("2d").drawImage(im, 0, 0, cv2.width, cv2.height);
 
     const cv = await loadCV();
-    let corners = null;
-    if (prof.corners) corners = prof.corners.map((q) => ({ x: q.x * cv2.width, y: q.y * cv2.height }));   // where you showed it the board
-    else corners = findBoard(cv, cv2);
+    let corners = findBoard(cv, cv2);
+    if (!corners && prof && prof.corners) corners = prof.corners.map((q) => ({ x: q.x * cv2.width, y: q.y * cv2.height }));
     if (!corners) return send({ error: "noboard" });
 
     const warped = warp(cv, cv2, corners);
-    const res = read(warped, prof, true);
+    const res = readNet(warped, fixes);
     const wab = whiteAtBottom(res.grid);
     const flat = res.grid.flat();
     if (flat.filter((x) => x === "K").length !== 1 || flat.filter((x) => x === "k").length !== 1) return send({ error: "unreadable" });
 
     // the player is at the bottom of the screen and it is their turn
     const fen = guessFen(gridToPlacement(res.grid, wab), wab ? "w" : "b");
-    try { new Chess(fen); } catch (e) { return send({ error: "invalid", detail: String(e.message) }); }
+    try {
+      const c = new Chess(fen), other = wab ? "b" : "w", mover = wab ? "w" : "b";
+      for (const row of c.board()) for (const sq of row) if (sq && sq.type === "k" && sq.color === other && c.isAttacked(sq.square, mover)) throw new Error("the side that is not to move is in check");
+    } catch (e) { return send({ error: "invalid", detail: String(e.message) }); }
 
     if (!engine) { engine = new Engine(); await engine.ready; }
     const snap = await new Promise((resolve) => { engine.onDone = resolve; engine.onUpdate = () => {}; engine.analyse(fen, depth); });

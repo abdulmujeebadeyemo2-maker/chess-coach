@@ -53,24 +53,97 @@ function checkerScore(cv, gray, q, N = 64) {
   return dm ? Math.abs(num / Math.sqrt(dm * 64)) : 0;
 }
 
-/** Looks for four-sided, roughly square shapes and keeps the one that looks most like a chess board. Returns 4 corners or null. */
+/* ---------- finding the board ----------
+ * A chess board is a very regular thing: eight equal columns and eight equal rows. So a candidate four-cornered
+ * shape is scored by straightening it and checking whether strong edges fall exactly on the 9 vertical and 9
+ * horizontal grid lines and not in between. The best candidates are then nudged corner by corner until the
+ * grid lines fit as tightly as they can. */
+const GC = 24, GM = 24, GN = 8 * GC + 2 * GM;          // cell size, margin (one cell on every side), warped size for scoring
+
+export function gridScore(cv, gray, q) {
+  const dst = new cv.Mat(), A = cv.matFromArray(4, 1, cv.CV_32FC2, q.flatMap((p) => [p.x, p.y]));
+  const B = cv.matFromArray(4, 1, cv.CV_32FC2, [GM, GM, GN - GM, GM, GN - GM, GN - GM, GM, GN - GM]);
+  const M = cv.getPerspectiveTransform(A, B);
+  cv.warpPerspective(gray, dst, M, new cv.Size(GN, GN), cv.INTER_LINEAR, cv.BORDER_REPLICATE);
+  const d = dst.data;
+  // mean edge strength along one line: dir 0 = a vertical line at column p, dir 1 = a horizontal line at row p, over t0..t1
+  const lineE = (dir, p, t0, t1) => {
+    let e = 0;
+    for (let t = t0; t < t1; t++) {
+      let m = 0;
+      for (let o = -1; o <= 1; o++) {
+        const a = dir ? (p + o + 1) * GN + t : t * GN + p + o + 1, b = dir ? (p + o - 1) * GN + t : t * GN + p + o - 1;
+        const v = Math.abs(d[a] - d[b]); if (v > m) m = v;
+      }
+      e += m;
+    }
+    return e / (t1 - t0);
+  };
+  const lo = GM, hi = GN - GM;
+  let lines = 0, lw = 0, mids = 0, mn = 0, outL = 0, outM = 0, on = 0;
+  for (const dir of [0, 1]) {
+    for (let k = 0; k <= 8; k++) { const w = k === 0 || k === 8 ? 0.5 : 1; lines += w * lineE(dir, GM + k * GC, lo, hi); lw += w; }
+    for (let k = 0; k < 8; k++) { mids += lineE(dir, GM + Math.round((k + 0.5) * GC), lo, hi); mn++; }
+    // the cell-wide strips just outside the board (same direction of lines): a real board has no grid out there
+    for (const [t0, t1] of [[0, GM - 1], [hi + 1, GN]]) {
+      for (let k = 0; k <= 8; k++) outL += lineE(dir, GM + k * GC, t0, t1);
+      for (let k = 0; k < 8; k++) outM += lineE(dir, GM + Math.round((k + 0.5) * GC), t0, t1);
+      on += 1;
+    }
+  }
+  dst.delete(); A.delete(); B.delete(); M.delete();
+  const inner = (lines / lw) / (mids / mn + 3);
+  const outFrac = (outL / (9 * on)) / (lines / lw + 1);      // how strong the grid-line edges are just outside the board, compared with inside
+  gridScore.last = { inner, outFrac };
+  return inner * (1 - Math.min(1, Math.max(0, (outFrac - 0.12) / 0.12)));
+}
+
+export function refine(cv, gray, q0) {
+  let q = q0.map((p) => ({ ...p })), best = gridScore(cv, gray, q);
+  const size = Math.max(dist(q[0], q[1]), dist(q[1], q[2]));
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
+  for (const stepF of [0.04, 0.02, 0.01, 0.005, 0.0025]) {
+    const step = size * stepF;
+    for (let pass = 0; pass < 8; pass++) {
+      let improved = false;
+      for (let i = 0; i < 4; i++) {
+        let bi = null, bs = best;
+        for (const [dx, dy] of dirs) {
+          const t = q.map((p) => ({ ...p })); t[i].x += dx * step; t[i].y += dy * step;
+          const sc = gridScore(cv, gray, t);
+          if (sc > bs) { bs = sc; bi = t; }
+        }
+        if (bi) { q = bi; best = bs; improved = true; }
+      }
+      if (!improved) break;
+    }
+  }
+  return { q, score: best };
+}
+
+/** Finds the board. Tries shapes that look like a board, whole-width squares (phone screenshots), and the whole picture. Returns 4 corners (with .score) or null. */
 export function findBoard(cv, canvas) {
   const src = cv.imread(canvas), gray = new cv.Mat(), blur = new cv.Mat(), edges = new cv.Mat();
   const contours = new cv.MatVector(), hier = new cv.Mat();
-  let best = null, bestScore = 0.35;      // below this it does not look like a board
+  const W = canvas.width, H = canvas.height, cands = [];
   try {
     cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+    // 1. the whole picture, and squares as wide as the picture (a phone screenshot shows the board edge to edge)
+    const whole = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+    cands.push(whole(0, 0, W, H));
+    if (H > W * 1.05) for (let y = 0; y + W <= H; y += Math.max(4, Math.round(W / 40))) cands.push(whole(0, y, W, W));
+    // 2. shapes found from the edges in the picture
     cv.GaussianBlur(gray, blur, new cv.Size(5, 5), 0);
     cv.Canny(blur, edges, 40, 120);
     const k = cv.Mat.ones(3, 3, cv.CV_8U);
     cv.dilate(edges, edges, k);
     k.delete();
     cv.findContours(edges, contours, hier, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
-    const total = canvas.width * canvas.height;
+    const total = W * H;
     for (let i = 0; i < contours.size(); i++) {
       const c = contours.get(i);
       const area = cv.contourArea(c);
-      if (area > 0.05 * total && area < 0.97 * total) {
+      if (area > 0.04 * total && area < 0.99 * total) {
         const hull = new cv.Mat();
         cv.convexHull(c, hull, false, true);
         const peri = cv.arcLength(hull, true);
@@ -81,10 +154,7 @@ export function findBoard(cv, canvas) {
             const pts = [];
             for (let j = 0; j < 4; j++) pts.push({ x: ap.data32S[j * 2], y: ap.data32S[j * 2 + 1] });
             const o = order(pts), sides = [dist(o[0], o[1]), dist(o[1], o[2]), dist(o[2], o[3]), dist(o[3], o[0])];
-            if (Math.min(...sides) / Math.max(...sides) > 0.45) {
-              const sc = checkerScore(cv, gray, o);
-              if (sc > bestScore) { best = o; bestScore = sc; }
-            }
+            if (Math.min(...sides) / Math.max(...sides) > 0.45) cands.push(o);
             ap.delete();
             break;
           }
@@ -94,9 +164,19 @@ export function findBoard(cv, canvas) {
       }
       c.delete();
     }
+    // score everything, polish the best few, keep the best
+    const scored = cands.map((q) => ({ q, s: gridScore(cv, gray, q) })).sort((a, b) => b.s - a.s);
+    let best = null;
+    for (const c of scored.slice(0, 4)) {
+      const r = refine(cv, gray, c.q);
+      if (!best || r.score > best.score) best = r;
+    }
+    if (!best || best.score < FIND_MIN) return null;
+    const out = order(best.q); out.score = best.score;
+    return out;
   } finally { src.delete(); gray.delete(); blur.delete(); edges.delete(); contours.delete(); hier.delete(); }
-  return best;
 }
+export const FIND_MIN = 1.6;      // below this the shape does not look enough like a chess board
 
 /** Straightens the board into a 512x512 picture. */
 export function warp(cv, canvas, corners, size = 512) {

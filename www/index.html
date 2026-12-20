@@ -70,8 +70,8 @@
       <div class="card">
         <div class="card-h">Settings</div>
         <label class="row"><input type="checkbox" id="auto"> Analyse automatically after every move</label>
-        <label class="row">Depth <input type="range" id="depth" min="8" max="20" value="14"> <b id="depthVal">14</b></label>
-        <div class="muted small">Higher depth is stronger but slower. On a phone, 12 to 14 is a good start.</div>
+        <label class="row">Depth <input type="range" id="depth" min="8" max="30" value="14"> <b id="depthVal">14</b></label>
+        <div class="muted small">Saved automatically and used by the floating bubble too. Higher is stronger but slower: 14 is quick, 20 is strong, 24 to 30 can take minutes on a phone.</div>
       </div>
       <div class="card hidden" id="bubbleCard">
         <div class="card-h">Floating bubble (Android)</div>
@@ -89,7 +89,7 @@
     <h2>Scan a board</h2>
 
     <div id="scanStart">
-      <p class="muted small">Teach it your board once (a picture of the <b>starting position</b>), then scan any position. Teach each source separately: camera, screen and photo.</p>
+      <p class="muted small">Take a photo, share your screen, or pick a screenshot. It finds the board and reads the pieces by itself. If it gets a square wrong, tap that square to fix it, and it remembers the correction.</p>
       <div class="dlg-row left">
         <button id="srcCamera">Camera</button>
         <button id="srcScreen">Share screen</button>
@@ -109,11 +109,8 @@
       <div class="dlg-row left wrap">
         <label class="small">White pieces are at the
           <select id="scanOrient"><option value="auto">(work it out)</option><option value="bottom">bottom</option><option value="top">top</option></select></label>
-        <label class="small">This picture shows
-          <select id="scanMode"><option value="read">any position (read it)</option><option value="teach">the starting position (teach)</option></select></label>
       </div>
-      <label class="row small"><input type="checkbox" id="scanSame"> The board is in the same place as when I taught it (camera on a stand, or the same app on screen)</label>
-      <div class="dlg-row"><button id="scanBack">Back</button><button id="scanGo" class="primary">Go</button></div>
+      <div class="dlg-row"><button id="scanBack">Back</button><button id="scanGo" class="primary">Read the board</button></div>
     </div>
 
     <div id="scanFix" class="hidden">

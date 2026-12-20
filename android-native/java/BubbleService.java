@@ -172,7 +172,6 @@ public class BubbleService extends Service {
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setVisibility(View.GONE);
         menu.addView(pill("Read screen", v -> { hideMenu(); captureScreen("read"); }));
-        menu.addView(pill("Learn this board", v -> { hideMenu(); captureScreen("teach"); }));
         menu.addView(pill("Use camera", v -> { hideMenu(); pendingMode = "camera"; openApp(); }));
         menu.addView(pill("Open app", v -> { hideMenu(); openApp(); }));
         menu.addView(pill("Stop bubble", v -> stopSelf()));
@@ -288,7 +287,7 @@ public class BubbleService extends Service {
                 JSONObject a = o.getJSONObject("arrow");
                 showArrow((float) a.getDouble("x1"), (float) a.getDouble("y1"), (float) a.getDouble("x2"), (float) a.getDouble("y2"));
             } else if (err.equals("teach")) {
-                showText("Teach me this board first: tap the bubble > Learn this board, on a new game's starting position.");
+                showText("Could not read the board. Open the app to scan it by hand.");
             } else {
                 String why = err.equals("noboard") ? "I could not find the board." : err.equals("unreadable") ? "I could not read the pieces." : err.equals("invalid") ? "The position I read is not valid." : "Something went wrong (" + err + ").";
                 fallbackToApp(why);
@@ -459,10 +458,17 @@ public class BubbleService extends Service {
     /** Read: analyse in the hidden page and show the answer beside the bubble. Learn: open the app to teach it. */
     private void afterCapture(String mode) {
         if (mode.equals("read") && web != null && webReady) {
-            showText("Reading the board...");
+            int depth = 14;
+            try {
+                String d = getSharedPreferences("cc", Context.MODE_PRIVATE).getString("profile_depth", "");
+                if (!d.isEmpty()) depth = Math.max(8, Math.min(30, Integer.parseInt(d.trim())));
+            } catch (Exception ignored) { }
+            // deeper search takes longer, so wait longer before giving up (30 s up to depth 14, then +15 s per level)
+            long wait = 30000L + Math.max(0, depth - 14) * 15000L;
+            showText("Reading the board... (depth " + depth + ")");
             main.removeCallbacks(analysisTimeout);
-            main.postDelayed(analysisTimeout, 30000);
-            web.evaluateJavascript("window.analyse()", null);
+            main.postDelayed(analysisTimeout, wait);
+            web.evaluateJavascript("window.analyse(" + depth + ")", null);
         } else {
             pendingMode = mode.equals("teach") ? "teach" : "screen";
             openApp();

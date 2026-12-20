@@ -29,6 +29,8 @@ export function initNative(S) {
 
   // keep taught boards where the bubble can read them too
   window.__saveProfileNative = (key, json) => { try { P.saveProfile({ key, json }); } catch (e) { /* ignore */ } };
+  try { const f = localStorage.getItem("cc_fixes"); if (f) P.saveProfile({ key: "fixes", json: f }); } catch (e) { /* ignore */ }
+  try { const d = localStorage.getItem("cc_depth"); if (d) P.saveProfile({ key: "depth", json: d }); } catch (e) { /* ignore */ }
   try { for (const src of ["camera", "screen", "photo"]) { const j = localStorage.getItem("cc_profile_" + src); if (j) P.saveProfile({ key: src, json: j }); } } catch (e) { /* ignore */ }
 
   async function pending() {

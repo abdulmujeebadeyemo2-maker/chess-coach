@@ -1,5 +1,6 @@
 import { Chess } from "../vendor/chess.js";
-import { loadCV, findBoard, warp, teach, read, gridToPlacement, placementToGrid, guessFen, whiteAtBottom } from "./vision.js";
+import { loadCV, findBoard, warp, gridToPlacement, placementToGrid, guessFen, whiteAtBottom } from "./vision.js";
+import { readNet, patches, applyFixes, rememberFix } from "./recognise.js";
 
 const $ = (id) => document.getElementById(id);
 const GLYPH = { k: "\u265A", q: "\u265B", r: "\u265C", b: "\u265D", n: "\u265E", p: "\u265F" };
@@ -9,9 +10,9 @@ const MAX = 1400;
 const st = { source: "photo", img: document.createElement("canvas"), corners: null, picking: null, stream: null, cv: null, grid: null, unsure: [], wab: true, sel: null, onPosition: () => {} };
 
 const show = (name) => { for (const id of ["scanStart", "scanPick", "scanFix"]) $(id).classList.toggle("hidden", id !== name); };
-const profileKey = () => "cc_profile_" + st.source;
-const getProfile = () => { try { return JSON.parse(localStorage.getItem(profileKey())); } catch { return null; } };
-const saveProfile = (p) => { try { const j = JSON.stringify(p); localStorage.setItem(profileKey(), j); if (window.__saveProfileNative) window.__saveProfileNative(st.source, j); return true; } catch { return false; } };
+const FIXES_KEY = "cc_fixes";
+const getFixes = () => { try { return JSON.parse(localStorage.getItem(FIXES_KEY)) || []; } catch { return []; } };
+const saveFixes = (f) => { try { const j = JSON.stringify(f); localStorage.setItem(FIXES_KEY, j); if (window.__saveProfileNative) window.__saveProfileNative("fixes", j); } catch { /* ignore */ } };
 
 function stopStream() { if (st.stream) { st.stream.getTracks().forEach((t) => t.stop()); st.stream = null; } $("scanVideo").classList.add("hidden"); $("scanShot").classList.add("hidden"); }
 
@@ -28,10 +29,11 @@ async function detect() {
   try {
     st.cv = await loadCV();
     st.corners = findBoard(st.cv, st.img);
-    $("scanMsg").textContent = st.corners ? "Found the board (the green outline). If it is wrong, use Rotate or pick the corners yourself." : "Could not find the board by itself. Tap its four corners: top-left, top-right, bottom-right, bottom-left (as you see them).";
+    $("scanMsg").textContent = st.corners ? "Found the board (the green outline). Reading it..." : "Could not find the board by itself. Tap its four corners: top-left, top-right, bottom-right, bottom-left (as you see them).";
     if (!st.corners) startPicking();
   } catch (e) { $("scanMsg").textContent = "The vision library did not load: " + e.message; }
   draw();
+  if (st.corners) setTimeout(go, 50);
 }
 function startPicking() { st.picking = []; st.corners = null; $("scanMsg").textContent = "Tap the 4 corners: top-left, top-right, bottom-right, bottom-left."; draw(); }
 function draw() {
@@ -54,30 +56,14 @@ $("scanCorners").onclick = startPicking;
 $("scanRotate").onclick = () => { if (st.corners) { st.corners = [st.corners[1], st.corners[2], st.corners[3], st.corners[0]]; draw(); } };
 
 async function go() {
-  const orient = $("scanOrient").value;
-  st.wab = orient !== "top";
-  const saved = getProfile() || (st.session && st.session[st.source]);
-  if ($("scanMode").value === "read" && $("scanSame").checked && saved && saved.corners) {
-    st.corners = saved.corners.map((q) => ({ x: q.x * st.img.width, y: q.y * st.img.height })); draw();
-  }
   if (!st.corners) { $("scanMsg").textContent = "Set the four corners first."; return; }
+  const orient = $("scanOrient").value;
   const warped = warp(st.cv, st.img, st.corners);
-  if ($("scanMode").value === "teach") {
-    if (orient === "auto") { $("scanMsg").textContent = "To teach, say where the white pieces are: bottom or top."; return; }
-    const p = teach(warped, st.wab);
-    p.corners = st.corners.map((q) => ({ x: q.x / st.img.width, y: q.y / st.img.height }));
-    const ok = saveProfile(p);
-    $("scanMsg").textContent = ok ? `Learned your ${st.source} board. Now scan any position.` : "Learned, but this browser would not save it. It will be forgotten when you close the page.";
-    $("scanMode").value = "read";
-    st.session = st.session || {}; st.session[st.source] = p;
-    return;
-  }
-  const profile = getProfile() || (st.session && st.session[st.source]);
-  if (!profile) { $("scanMsg").textContent = `Teach the ${st.source} board first: take a picture of the starting position and set "This picture shows" to the starting position.`; return; }
-  let res = read(warped, profile, true);
-  if (orient === "auto") st.wab = whiteAtBottom(res.grid);
-  else if (!st.wab) res = read(warped, profile, false);
+  const res = readNet(warped, getFixes());
+  st.wab = orient === "auto" ? whiteAtBottom(res.grid) : orient !== "top";
+  st.patches = res.patches; st.firstGrid = res.grid.map((r) => [...r]);
   st.grid = res.grid.map((r) => [...r]); st.unsure = res.unsure.map(([r, c]) => r * 8 + c);
+  $("fixSide").value = st.wab ? "w" : "b";          // the player at the bottom of the picture is assumed to be the one to move
   renderFix();
   show("scanFix");
 }
@@ -105,10 +91,25 @@ function showPalette() {
     pal.appendChild(b);
   }
 }
+/** Throws if the position cannot happen in a real game: bad FEN, or the player who just moved left their own king in check. */
+function checkPosition(fen) {
+  const c = new Chess(fen), mover = fen.split(" ")[1], other = mover === "w" ? "b" : "w";
+  for (const row of c.board()) for (const sq of row) if (sq && sq.type === "k" && sq.color === other && c.isAttacked(sq.square, mover)) throw new Error("the side that is not to move is in check, so the squares or the side to move are wrong");
+}
 function confirm() {
+  try {   // what you confirmed is the truth: keep a picture of every piece (and every fix) so the next scan of the same board is easier
+    const fixes = getFixes();
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      if (!st.patches) break;
+      const ch = st.grid[r][c], changed = ch !== st.firstGrid[r][c];
+      if (changed) rememberFix(fixes, st.patches[r * 8 + c], ch, 0.01);
+      else if (ch !== ".") rememberFix(fixes, st.patches[r * 8 + c], ch, 0.05);
+    }
+    saveFixes(fixes.slice(-400));
+  } catch (e) { /* ignore */ }
   const placement = gridToPlacement(st.grid, st.wab);
   const fen = guessFen(placement, $("fixSide").value);
-  try { new Chess(fen); } catch (e) {
+  try { checkPosition(fen); } catch (e) {
     $("fixErr").textContent = "That position is not valid yet (" + String(e.message).replace(/^Invalid FEN: /, "") + "). Fix the squares and try again."; $("fixErr").classList.remove("hidden"); return;
   }
   $("fixErr").classList.add("hidden"); close(); st.onPosition(fen);
@@ -154,7 +155,6 @@ export function initScan(onPosition) { st.onPosition = onPosition; $("btnScan").
 /** Used by the Android bubble: open the dialog with a picture that was already taken. */
 export function openWithImage(dataUrl, source, teachMode) {
   st.source = source; $("scanDlg").classList.remove("hidden");
-  if (teachMode) { $("scanMode").value = "teach"; $("scanOrient").value = "bottom"; }
   const im = new Image(); im.onload = () => setImage(im, im.naturalWidth, im.naturalHeight); im.src = dataUrl;
 }
 export function openCamera() { $("scanDlg").classList.remove("hidden"); show("scanStart"); $("srcCamera").click(); }

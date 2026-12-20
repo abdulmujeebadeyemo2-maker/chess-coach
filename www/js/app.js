@@ -181,7 +181,16 @@ $("btnNew").onclick = () => { S.chess = new Chess(); S.last = null; S.sel = null
 $("btnUndo").onclick = () => { if (S.chess.undo()) { const h = S.chess.history({ verbose: true }); S.last = h.length ? { from: h[h.length - 1].from, to: h[h.length - 1].to } : null; S.sel = null; S.snap = null; S.hintMove = null; afterChange(); } };
 $("btnFlip").onclick = () => { S.flip = !S.flip; render(); };
 $("auto").onchange = () => { if ($("auto").checked) analyse(); };
-$("depth").oninput = (e) => { S.depth = Number(e.target.value); $("depthVal").textContent = S.depth; };
+// depth is remembered between launches and shared with the floating bubble
+function setDepth(d, save) {
+  S.depth = Math.max(8, Math.min(30, Number(d) || 14));
+  $("depth").value = S.depth; $("depthVal").textContent = S.depth;
+  if (!save) return;
+  try { localStorage.setItem("cc_depth", String(S.depth)); } catch (e) { /* ignore */ }
+  if (window.__saveProfileNative) window.__saveProfileNative("depth", String(S.depth));
+}
+try { const d = localStorage.getItem("cc_depth"); if (d) setDepth(d, false); } catch (e) { /* ignore */ }
+$("depth").oninput = (e) => setDepth(e.target.value, true);
 $("btnLoad").onclick = () => { $("loadErr").classList.add("hidden"); $("loadDlg").classList.remove("hidden"); $("loadText").focus(); };
 $("loadCancel").onclick = () => $("loadDlg").classList.add("hidden");
 $("loadGo").onclick = () => {
