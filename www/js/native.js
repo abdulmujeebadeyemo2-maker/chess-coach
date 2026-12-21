@@ -50,6 +50,11 @@ export function initNative(S) {
   }
   P.addListener("bubbleAction", pending);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(); pending(); } });
+  // boards the bubble saved (answers and thumbs-up) so the Share button in Settings can include them
+  window.__bubbleSamples = {
+    get: async () => { try { return ((await P.getSamples()).lines || []).map((l) => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean); } catch (e) { return []; } },
+    clear: async () => { try { await P.clearSamples(); } catch (e) { /* ignore */ } },
+  };
   S.tellBubble = (text) => { P.showText({ text }); setTimeout(() => P.minimise(), 900); };
   refresh(); setTimeout(pending, 1500);
 }

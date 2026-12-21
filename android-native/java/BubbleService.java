@@ -51,7 +51,12 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.util.ArrayList;
+import java.util.List;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.HashMap;
@@ -81,6 +86,7 @@ public class BubbleService extends Service {
     private ImageView bubble;
     private TextView cMove, cEval, cReason, cFoot;
     private MiniBoard mini;
+    private LinearLayout cAsk, cFb;
     private boolean cardIsResult;
 
     // palette (same navy and blue as the Codeda mark)
@@ -356,10 +362,34 @@ public class BubbleService extends Service {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rp.topMargin = dp(4);
         card.addView(cReason, rp);
+        cAsk = new LinearLayout(this);
+        cAsk.setOrientation(LinearLayout.VERTICAL);
+        cAsk.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ap.topMargin = dp(10);
+        card.addView(cAsk, ap);
         cFoot = label("", 11, C_MUTED, false);
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         fp.topMargin = dp(10);
         card.addView(cFoot, fp);
+        cFb = new LinearLayout(this);
+        cFb.setOrientation(LinearLayout.HORIZONTAL);
+        cFb.setVisibility(View.GONE);
+        TextView up = label("Looks right", 13, C_GREEN, true), fix = label("Fix a square", 13, Color.parseColor("#F59E0B"), true);
+        for (TextView t : new TextView[]{up, fix}) { t.setGravity(Gravity.CENTER); t.setPadding(0, dp(9), 0, dp(9)); }
+        up.setBackground(rounded(Color.argb(36, 34, 197, 94), 0, 12)); fix.setBackground(rounded(Color.argb(36, 245, 158, 11), 0, 12));
+        up.setOnClickListener(v -> {
+            if (web != null) web.evaluateJavascript("window.feedback('up')", null);
+            cFb.setVisibility(View.GONE); cFoot.setText("Thanks. Saved to help the reader learn.");
+        });
+        fix.setOnClickListener(v -> { card.setVisibility(View.GONE); pendingMode = "fix"; openApp(); });
+        cFb.addView(up, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        fl.leftMargin = dp(8);
+        cFb.addView(fix, fl);
+        LinearLayout.LayoutParams fbp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        fbp.topMargin = dp(10);
+        card.addView(cFb, fbp);
         card.setOnClickListener(v -> { if (cardIsResult) { card.setVisibility(View.GONE); pendingMode = "fix"; openApp(); } });
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(290), LinearLayout.LayoutParams.WRAP_CONTENT);
         cp.topMargin = dp(8);
@@ -466,12 +496,19 @@ public class BubbleService extends Service {
             return p.getString("profile_" + key, "");
         }
         @JavascriptInterface public void ready() { webReady = true; }
+        @JavascriptInterface public void sample(final String json) { worker.execute(() -> saveSample(json)); }
         @JavascriptInterface public void onResult(String json) { main.post(() -> handleResult(json)); }
     }
 
     private void handleResult(String json) {
         try {
             JSONObject o = new JSONObject(json);
+            if (o.has("ask")) {                                  // a quick question about a doubtful square
+                main.removeCallbacks(analysisTimeout);
+                if (o.optBoolean("invalid")) { hideArrow(); showNote("That did not read as a real position. Which of these is right?", "One tap each"); }
+                showAsk(o.getJSONArray("ask"));
+                return;
+            }
             boolean partial = o.optBoolean("partial", false);
             if (!partial) main.removeCallbacks(analysisTimeout);
             String err = o.optString("error", "");
@@ -480,6 +517,12 @@ public class BubbleService extends Service {
                 String foot = partial ? "Depth " + depth + " of " + wanted + "  ·  thinking deeper..." : "Depth " + depth + "  ·  tap to check the board";
                 if (unsure > 5) foot += "  ·  not sure about " + unsure + " squares";
                 if (unsure > 3 && !partial) foot = "Check the little board: " + unsure + " squares are uncertain  \u00B7  tap to fix in the app";
+                int snapped = o.optInt("snapped", 0);
+                if (snapped > 0 && !partial) foot = "Used your last position to fix " + snapped + " square" + (snapped == 1 ? "" : "s") + "  \u00B7  " + foot;
+                if (!partial) {                                   // remember this position: the next picture of the same game should be it plus a move or two
+                    String fen = o.optString("fen", "");
+                    if (!fen.isEmpty()) getSharedPreferences("cc", Context.MODE_PRIVATE).edit().putString("profile_last", new JSONObject().put("fen", fen).put("t", System.currentTimeMillis()).toString()).apply();
+                }
                 showResult(o.getString("san"), o.optString("eval", ""), o.optString("reason", ""), foot, o);
                 JSONObject a = o.getJSONObject("arrow");
                 showArrow((float) a.getDouble("x1"), (float) a.getDouble("y1"), (float) a.getDouble("x2"), (float) a.getDouble("y2"));
@@ -492,6 +535,68 @@ public class BubbleService extends Service {
         } catch (Exception e) {
             fallbackToApp("Could not understand the result.");
         }
+    }
+
+    private static String pieceName(String ch) {
+        if (ch.equals(".")) return "Empty";
+        String[] n = {"king", "queen", "rook", "bishop", "knight", "pawn"};
+        int i = "KQRBNP".indexOf(ch.toUpperCase());
+        return (Character.isUpperCase(ch.charAt(0)) ? "White " : "Black ") + (i < 0 ? "piece" : n[i]);
+    }
+
+    /** One row per doubtful square: a picture of it and its two likeliest answers. */
+    private void showAsk(JSONArray list) throws Exception {
+        cAsk.removeAllViews();
+        TextView t = label("Quick check", 12, Color.parseColor("#F59E0B"), true);
+        cAsk.addView(t);
+        for (int i = 0; i < list.length(); i++) {
+            final JSONObject q = list.getJSONObject(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rp.topMargin = dp(8);
+            ImageView iv = new ImageView(this);
+            try {
+                String d = q.getString("img"); byte[] b = android.util.Base64.decode(d.substring(d.indexOf(',') + 1), android.util.Base64.DEFAULT);
+                iv.setImageBitmap(BitmapFactory.decodeByteArray(b, 0, b.length));
+            } catch (Exception ignored) { }
+            iv.setBackground(rounded(C_ROW, C_EDGE, 10));
+            row.addView(iv, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            JSONArray opts = q.getJSONArray("opts");
+            for (int k = 0; k < 2; k++) {
+                final String ch = opts.getString(k);
+                TextView b = label(pieceName(ch), 13, C_TEXT, true);
+                b.setGravity(Gravity.CENTER);
+                b.setPadding(dp(4), dp(14), dp(4), dp(14));
+                b.setBackground(rounded(C_ROW, k == 0 ? C_EDGE : C_BLUE, 12));
+                final int rr = q.getInt("r"), cc = q.getInt("c");
+                b.setOnClickListener(v -> {
+                    if (web != null) web.evaluateJavascript("window.answer(" + rr + "," + cc + ",'" + ch + "')", null);
+                    cAsk.removeAllViews(); cAsk.setVisibility(View.GONE);
+                    cFoot.setText("Updating..."); cFoot.setVisibility(View.VISIBLE);
+                });
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                bp.leftMargin = dp(8);
+                row.addView(b, bp);
+            }
+            cAsk.addView(row, rp);
+        }
+        cAsk.setVisibility(View.VISIBLE);
+        cFb.setVisibility(View.GONE);
+        revealCard();
+    }
+
+    /** Boards you confirmed or answered about, kept on the phone until you share them from the app. */
+    private synchronized void saveSample(String json) {
+        try {
+            File f = new File(getFilesDir(), "bubble_samples.jsonl");
+            List<String> lines = new ArrayList<>();
+            if (f.exists()) try (BufferedReader br = new BufferedReader(new FileReader(f))) { String l; while ((l = br.readLine()) != null) if (!l.isEmpty()) lines.add(l); }
+            lines.add(json.replace("\n", " ").replace("\r", " "));
+            while (lines.size() > 100) lines.remove(0);
+            try (FileWriter w = new FileWriter(f, false)) { for (String l : lines) { w.write(l); w.write("\n"); } }
+        } catch (Exception ignored) { }
     }
 
     /** If reading in the background fails, hand the picture to the app so you can fix the squares. */
@@ -577,7 +682,8 @@ public class BubbleService extends Service {
         cEval.setBackground(rounded(Color.argb(40, Color.red(col), Color.green(col), Color.blue(col)), 0, 12));
         cEval.setVisibility(eval.isEmpty() ? View.GONE : View.VISIBLE);
         cReason.setText(reason); cReason.setVisibility(reason.isEmpty() ? View.GONE : View.VISIBLE);
-        cFoot.setText(foot);
+        cFoot.setText(foot); cAsk.removeAllViews(); cAsk.setVisibility(View.GONE);
+        cFb.setVisibility(foot.startsWith("Depth") && foot.contains("thinking deeper") ? View.GONE : View.VISIBLE);
         revealCard();
     }
 
@@ -588,6 +694,7 @@ public class BubbleService extends Service {
         cMoveRow.setVisibility(View.GONE);
         cReason.setText(text); cReason.setVisibility(View.VISIBLE);
         cFoot.setText(foot == null ? "" : foot); cFoot.setVisibility(foot == null ? View.GONE : View.VISIBLE);
+        cAsk.removeAllViews(); cAsk.setVisibility(View.GONE); cFb.setVisibility(View.GONE);
         revealCard();
     }
 

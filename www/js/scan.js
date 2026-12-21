@@ -2,6 +2,7 @@ import { Chess } from "../vendor/chess.js";
 import { loadCV, findBoard, warp, gridToPlacement, placementToGrid, guessFen, whiteAtBottom } from "./vision.js";
 import { readNet, patches, applyFixes, rememberFix } from "./recognise.js";
 import { addSample } from "./samples.js";
+import { snapToLast } from "./continuity.js";
 
 const $ = (id) => document.getElementById(id);
 const GLYPH = { k: "\u265A", q: "\u265B", r: "\u265C", b: "\u265D", n: "\u265E", p: "\u265F" };
@@ -68,6 +69,15 @@ async function go() {
   const res = readNet(warped, getFixes());
   st.wab = orient === "auto" ? whiteAtBottom(res.grid) : orient !== "top";
   st.patches = res.patches; st.firstGrid = res.grid.map((r) => [...r]);
+  let snapped = 0;
+  try {   // the same game as last time? then this board is the last position plus a move or two, which settles doubtful squares
+    const last = JSON.parse(localStorage.getItem("cc_last") || "null");
+    if (last && last.fen && Date.now() - last.t < 30 * 60 * 1000) {
+      const sn = snapToLast(res, st.wab, last.fen);
+      if (sn) { snapped = sn.changed.length; if (snapped) res.grid = sn.grid; res.unsure = []; }
+    }
+  } catch (e) { /* no last position */ }
+  if (snapped) $("scanMsg").textContent = "Used your last position to fix " + snapped + " square" + (snapped === 1 ? "" : "s") + ". Check the board below.";
   st.grid = res.grid.map((r) => [...r]); st.unsure = res.unsure.map(([r, c]) => r * 8 + c);
   st.warped = warped;
   const sp = st.sidePref; st.sidePref = null;
@@ -102,6 +112,7 @@ function showPalette() {
 /** Throws if the position cannot happen in a real game: bad FEN, or the player who just moved left their own king in check. */
 function checkPosition(fen) {
   const c = new Chess(fen), mover = fen.split(" ")[1], other = mover === "w" ? "b" : "w";
+  { const rows = fen.split(" ")[0].split("/"); if (/[Pp]/.test(rows[0] + rows[7])) throw new Error("a pawn on the first or last row"); const all = rows.join(""); if ((all.match(/K/g) || []).length !== 1 || (all.match(/k/g) || []).length !== 1) throw new Error("each side needs exactly one king"); const cnt = (ch) => (all.match(new RegExp(ch, "g")) || []).length; for (const [P, Q, R, B, N] of [["P", "Q", "R", "B", "N"], ["p", "q", "r", "b", "n"]]) if (cnt(P) > 8 || cnt(P) + Math.max(0, cnt(Q) - 1) + Math.max(0, cnt(R) - 2) + Math.max(0, cnt(B) - 2) + Math.max(0, cnt(N) - 2) > 8) throw new Error("more pieces than a real game could have"); }
   const ks = []; for (const row of c.board()) for (const sq of row) if (sq && sq.type === "k") ks.push(sq.square);
   if (ks.length === 2 && Math.abs(ks[0].charCodeAt(0) - ks[1].charCodeAt(0)) <= 1 && Math.abs(Number(ks[0][1]) - Number(ks[1][1])) <= 1) throw new Error("the two kings are next to each other, so some squares are wrong");
   for (const col of ["w", "b"]) if (c.board().flat().filter((q) => q && q.color === col).length > 16) throw new Error("too many " + (col === "w" ? "white" : "black") + " pieces (more than 16)");
@@ -127,6 +138,7 @@ function confirm() {
   try { checkPosition(fen); } catch (e) {
     $("fixErr").textContent = "That position is not valid yet (" + String(e.message).replace(/^Invalid FEN: /, "") + "). Fix the squares and try again."; $("fixErr").classList.remove("hidden"); return;
   }
+  try { const rec = JSON.stringify({ fen, t: Date.now() }); localStorage.setItem("cc_last", rec); if (window.__saveProfileNative) window.__saveProfileNative("last", rec); } catch (e) { /* ignore */ }
   $("fixErr").classList.add("hidden"); close(); st.onPosition(fen);
 }
 

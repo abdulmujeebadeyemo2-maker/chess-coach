@@ -48,3 +48,9 @@ Stockfish.js is GPL-3.0 (www/vendor/Copying.txt), chess.js is BSD-2-Clause, Open
 - Every board you confirm in Scan is kept on the phone (a cropped picture and the right answer, last 80 boards). The app also remembers each corrected square and uses it the next time it sees something similar.
 - Settings > **Help the reader learn** > **Share my corrections** sends a single file (`chess-coach-corrections.json`) through the phone's share sheet. Nothing leaves the phone until you press it. In a browser it downloads the file instead.
 - The Android build now includes two small Capacitor plugins (`@capacitor/share`, `@capacitor/filesystem`) for that button. They install automatically with `npm install`.
+
+## How the reader gets help (no extra effort from you)
+- **Last position.** The app remembers the last position it gave advice for. The next picture of the same game must be that position plus one or two moves, so doubtful squares are settled by the game itself. If the picture is too far from that (a new game), it is ignored.
+- **One-tap questions.** When squares are doubtful, the card asks about at most two of them, with a picture of the square and its two likeliest answers. It only asks when the other answer would change the best move. If the read board is an impossible position, it asks about the squares that would fix it.
+- **Looks right / Fix a square.** Under every answer. "Looks right" saves the whole board as correct training data in one tap; "Fix a square" opens the fix screen.
+- Everything is kept on the phone. Settings > Help the reader learn > Share my corrections sends it (app scans and bubble answers together). Bubble boards carry `grid` (what the board is now), `verified` (squares known to be right), `read` (the first reading), `snapped` and `asked`.

@@ -22,12 +22,13 @@ export async function addSample(rec) {
   refreshCount();
 }
 export async function allSamples() { try { const db = await open(); return await wrap(db.transaction(STORE).objectStore(STORE).getAll()); } catch (e) { return []; } }
-export async function clearSamples() { try { const db = await open(); await wrap(db.transaction(STORE, "readwrite").objectStore(STORE).clear()); } catch (e) { /* ignore */ } refreshCount(); }
+const bubbleSamples = async () => { try { return window.__bubbleSamples ? await window.__bubbleSamples.get() : []; } catch (e) { return []; } };
+export async function clearSamples() { try { const db = await open(); await wrap(db.transaction(STORE, "readwrite").objectStore(STORE).clear()); } catch (e) { /* ignore */ } try { if (window.__bubbleSamples) await window.__bubbleSamples.clear(); } catch (e) { /* ignore */ } refreshCount(); }
 
 const $ = (id) => document.getElementById(id);
 export async function refreshCount() {
   const el = $("sampleInfo"); if (!el) return;
-  const n = (await allSamples()).length;
+  const n = (await allSamples()).length + (await bubbleSamples()).length;
   el.textContent = n ? n + " board" + (n === 1 ? "" : "s") + " saved on this phone." : "Nothing saved yet. Boards you confirm in Scan are kept here.";
   $("sampleShare").disabled = !n; $("sampleClear").disabled = !n;
 }
@@ -37,7 +38,7 @@ function download(name, text) {
   document.body.appendChild(a); a.click(); a.remove();
 }
 export async function shareSamples() {
-  const list = await allSamples(); if (!list.length) return;
+  const list = [...(await allSamples()), ...(await bubbleSamples())]; if (!list.length) return;
   const text = JSON.stringify({ format: "chesscoach-boards-1", made: new Date().toISOString(), boards: list });
   const name = "chess-coach-corrections.json", cap = window.Capacitor;
   if (cap && cap.isNativePlatform && cap.isNativePlatform() && cap.registerPlugin) {

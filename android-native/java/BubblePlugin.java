@@ -119,6 +119,30 @@ public class BubblePlugin extends Plugin {
         call.resolve(o);
     }
 
+    /** Boards saved by the bubble (answers and thumbs-up), one JSON text per line. */
+    @PluginMethod
+    public void getSamples(PluginCall call) {
+        JSObject o = new JSObject();
+        org.json.JSONArray a = new org.json.JSONArray();
+        File f = new File(getContext().getFilesDir(), "bubble_samples.jsonl");
+        if (f.exists()) {
+            try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(f))) {
+                String l;
+                while ((l = br.readLine()) != null) if (!l.isEmpty()) a.put(l);
+            } catch (Exception e) { o.put("error", String.valueOf(e.getMessage())); }
+        }
+        o.put("lines", a);
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void clearSamples(PluginCall call) {
+        File f = new File(getContext().getFilesDir(), "bubble_samples.jsonl");
+        //noinspection ResultOfMethodCallIgnored
+        if (f.exists()) f.delete();
+        call.resolve();
+    }
+
     /** Keeps a taught board where the hidden analysis page can read it. */
     @PluginMethod
     public void saveProfile(PluginCall call) {
