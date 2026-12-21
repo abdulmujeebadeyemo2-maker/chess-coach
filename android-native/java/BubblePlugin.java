@@ -98,7 +98,10 @@ public class BubblePlugin extends Plugin {
         String mode = BubbleService.pendingMode;
         BubbleService.pendingMode = null;
         o.put("mode", mode == null ? "" : mode);
-        if ("screen".equals(mode) || "teach".equals(mode)) {
+        if ("screen".equals(mode) || "teach".equals(mode) || "fix".equals(mode)) {
+            android.content.SharedPreferences sp = getContext().getSharedPreferences("cc", android.content.Context.MODE_PRIVATE);
+            o.put("corners", sp.getString("profile_screen", ""));
+            o.put("side", sp.getString("profile_side", ""));
             File f = new File(getContext().getCacheDir(), "screen.jpg");
             if (f.exists()) {
                 try (FileInputStream in = new FileInputStream(f); ByteArrayOutputStream out = new ByteArrayOutputStream()) {

@@ -42,3 +42,9 @@ Stockfish gives the best line and a score. `www/js/explain.js` replays the line 
 
 ## Licences
 Stockfish.js is GPL-3.0 (www/vendor/Copying.txt), chess.js is BSD-2-Clause, OpenCV.js is Apache-2.0. If you publish this app, publish its source under GPL-3.0 too.
+
+## Fixing a wrong read and sending corrections
+- On the bubble's answer card, the little board shows what the reader understood (uncertain squares in amber). Tap the card: the app opens on that same screenshot, using the corners you marked and the side you chose, so you can tap a wrong square and pick the right piece.
+- Every board you confirm in Scan is kept on the phone (a cropped picture and the right answer, last 80 boards). The app also remembers each corrected square and uses it the next time it sees something similar.
+- Settings > **Help the reader learn** > **Share my corrections** sends a single file (`chess-coach-corrections.json`) through the phone's share sheet. Nothing leaves the phone until you press it. In a browser it downloads the file instead.
+- The Android build now includes two small Capacitor plugins (`@capacitor/share`, `@capacitor/filesystem`) for that button. They install automatically with `npm install`.

@@ -3,10 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "description": "A chess coach: Stockfish, plain-language reasons, and a board reader for camera and screen.",
-  "scripts": { "sync": "cap sync android" },
+  "scripts": {
+    "sync": "cap sync android"
+  },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
-    "@capacitor/core": "^8.6.3"
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/share": "^8.0.3",
+    "@capacitor/filesystem": "^8.1.6"
   },
-  "devDependencies": { "@capacitor/cli": "^8.6.3" }
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
 }

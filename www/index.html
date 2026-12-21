@@ -36,8 +36,8 @@
     <img src="brand/codeda-chess-mark.svg" alt="Chess Coach by Codeda" class="mark">
     <div class="title">Chess Coach</div>
     <div class="grow"></div>
-    <button id="btnScan" class="ghost" title="Read a board from the camera, a screenshot or a photo">Scan</button>
-    <button id="btnLoad" class="ghost" title="Load a position or game">Load</button>
+    <button id="btnScan" data-ic="scan-blue" class="ghost" title="Read a board from the camera, a screenshot or a photo">Scan</button>
+    <button id="btnLoad" data-ic="load-purple" class="ghost" title="Load a position or game">Load</button>
   </header>
 
   <main>
@@ -50,34 +50,40 @@
         </div>
       </div>
       <div class="controls">
-        <button id="btnNew">New game</button>
-        <button id="btnUndo">Undo</button>
-        <button id="btnFlip">Flip</button>
-        <button id="btnHint" class="primary">Best move</button>
+        <button id="btnNew" data-ic="plus-green">New game</button>
+        <button id="btnUndo" data-ic="undo-amber">Undo</button>
+        <button id="btnFlip" data-ic="flip-cyan">Flip</button>
+        <button id="btnHint" data-ic="bolt-white" class="primary">Best move</button>
       </div>
       <div id="status" class="status"></div>
     </section>
 
     <section class="coach">
       <div class="card" id="coachCard">
-        <div class="card-h"><span id="coachTitle">Coach</span><span id="depthTxt" class="muted"></span></div>
+        <div class="card-h" data-ic="bulb-amber"><span id="coachTitle">Coach</span><span id="depthTxt" class="muted"></span></div>
         <div class="progress"><i id="prog"></i></div>
         <div id="coachBody" class="body">Press <b>Best move</b> to see what the engine recommends and why.</div>
       </div>
       <div class="card">
-        <div class="card-h">Other good moves</div>
+        <div class="card-h" data-ic="list-purple">Other good moves</div>
         <div id="alts" class="alts muted">Nothing yet.</div>
       </div>
       <div class="card">
-        <div class="card-h">Settings</div>
+        <div class="card-h" data-ic="sliders-cyan">Settings</div>
         <label class="row"><input type="checkbox" id="auto"> Analyse automatically after every move</label>
         <label class="row">Depth <input type="range" id="depth" min="8" max="30" value="14"> <b id="depthVal">14</b></label>
         <div class="muted small">Saved automatically and used by the floating bubble too. Higher is stronger but slower: 14 is quick, 20 is strong, 24 to 30 can take minutes on a phone.</div>
       </div>
+      <div class="card">
+        <div class="card-h" data-ic="spark-green">Help the reader learn</div>
+        <div class="muted small">When you confirm a scanned board, a cropped picture of the board and the right answer are kept on this phone. Send them to the developer to train a better reader. Nothing is sent unless you press Share.</div>
+        <div class="muted small" id="sampleInfo" style="margin-top:8px"></div>
+        <div class="dlg-row left wrap"><button id="sampleShare" data-ic="spark-white" class="primary" disabled>Share my corrections</button><button id="sampleClear" disabled>Clear</button></div>
+      </div>
       <div class="card hidden" id="bubbleCard">
-        <div class="card-h">Floating bubble (Android)</div>
+        <div class="card-h" data-ic="bubble-blue">Floating bubble (Android)</div>
         <div class="muted small" id="bubbleInfo">A bubble over other apps. Tap it to read the screen or use the camera.</div>
-        <div class="dlg-row left wrap"><button id="bubbleStart" class="primary">Start bubble</button><button id="bubbleStop">Stop</button></div>
+        <div class="dlg-row left wrap"><button id="bubbleStart" data-ic="bubble-white" class="primary">Start bubble</button><button id="bubbleStop">Stop</button></div>
       </div>
     </section>
   </main>
@@ -92,9 +98,9 @@
     <div id="scanStart">
       <p class="muted small">Take a photo, share your screen, or pick a screenshot. It finds the board and reads the pieces by itself. If it gets a square wrong, tap that square to fix it, and it remembers the correction.</p>
       <div class="dlg-row left">
-        <button id="srcCamera">Camera</button>
-        <button id="srcScreen">Screen</button>
-        <label class="btnlike">Photo<input type="file" id="srcFile" accept="image/*" hidden></label>
+        <button id="srcCamera" data-ic="camera-amber">Camera</button>
+        <button id="srcScreen" data-ic="screen-blue">Screen</button>
+        <label class="btnlike" data-ic="photo-purple">Photo<input type="file" id="srcFile" accept="image/*" hidden></label>
       </div>
       <video id="scanVideo" playsinline muted class="hidden"></video>
       <div class="dlg-row left"><button id="scanShot" class="primary hidden">Capture</button></div>
@@ -104,14 +110,14 @@
       <canvas id="scanCanvas"></canvas>
       <div id="scanMsg" class="muted small"></div>
       <div class="dlg-row left wrap">
-        <button id="scanRotate">Rotate</button>
-        <button id="scanCorners">Pick corners myself</button>
+        <button id="scanRotate" data-ic="rotate-cyan">Rotate</button>
+        <button id="scanCorners" data-ic="scan-blue">Pick corners myself</button>
       </div>
       <div class="dlg-row left wrap">
         <label class="small">White pieces are at the
           <select id="scanOrient"><option value="auto">(work it out)</option><option value="bottom">bottom</option><option value="top">top</option></select></label>
       </div>
-      <div class="dlg-row"><button id="scanBack">Back</button><button id="scanGo" class="primary">Read the board</button></div>
+      <div class="dlg-row"><button id="scanBack">Back</button><button id="scanGo" data-ic="check-white" class="primary">Read the board</button></div>
     </div>
 
     <div id="scanFix" class="hidden">
@@ -121,7 +127,7 @@
       <div class="dlg-row left"><label class="small">Side to move
         <select id="fixSide"><option value="w">White</option><option value="b">Black</option></select></label></div>
       <div id="fixErr" class="err hidden"></div>
-      <div class="dlg-row"><button id="fixBack">Back</button><button id="fixGo" class="primary">Analyse this position</button></div>
+      <div class="dlg-row"><button id="fixBack">Back</button><button id="fixGo" data-ic="check-white" class="primary">Analyse this position</button></div>
     </div>
 
     <div class="dlg-row"><button id="scanClose">Close</button></div>

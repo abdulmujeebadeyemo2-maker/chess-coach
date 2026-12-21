@@ -51,6 +51,8 @@ function describe(snap, fen, wab, corners, cv2, res, depth, partial) {
   const p1 = warpedXY(ex.from, wab), p2 = warpedXY(ex.to, wab);
   const i1 = toImage(corners, p1[0], p1[1]), i2 = toImage(corners, p2[0], p2[1]);
   return {
+    grid: res.grid.map((r) => r.map((x) => x || ".").join("")), unsureSq: res.unsure.map(([r, c]) => r * 8 + c),
+    mv: [Math.round(p1[1] * 8 - 0.5), Math.round(p1[0] * 8 - 0.5), Math.round(p2[1] * 8 - 0.5), Math.round(p2[0] * 8 - 0.5)],
     partial: !!partial, san: ex.san, eval: shown, reason: ex.reasons[0], unsure: res.unsure.length, depth: snap.depth, wanted: depth, fen,
     text: `Best: ${ex.san} (${shown})\n${ex.reasons[0]}`,
     arrow: { x1: i1.x / cv2.width, y1: i1.y / cv2.height, x2: i2.x / cv2.width, y2: i2.y / cv2.height },

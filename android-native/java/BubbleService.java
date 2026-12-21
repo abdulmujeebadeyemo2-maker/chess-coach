@@ -80,6 +80,7 @@ public class BubbleService extends Service {
     private LinearLayout root, menu, card, cMoveRow;
     private ImageView bubble;
     private TextView cMove, cEval, cReason, cFoot;
+    private MiniBoard mini;
     private boolean cardIsResult;
 
     // palette (same navy and blue as the Codeda mark)
@@ -242,6 +243,53 @@ public class BubbleService extends Service {
         return h;
     }
 
+    /** The board as the reader understood it, with the move drawn on it, so a wrong read is easy to spot. */
+    private class MiniBoard extends View {
+        String[] grid; boolean[] unsure = new boolean[64]; int[] mv; final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        MiniBoard(Context c) { super(c); }
+        void clear() { grid = null; invalidate(); }
+        void set(JSONObject o) throws Exception {
+            JSONArray g = o.getJSONArray("grid"); grid = new String[8];
+            for (int i = 0; i < 8; i++) grid[i] = g.getString(i);
+            unsure = new boolean[64];
+            JSONArray u = o.optJSONArray("unsureSq");
+            if (u != null) for (int i = 0; i < u.length(); i++) unsure[u.getInt(i)] = true;
+            JSONArray m = o.optJSONArray("mv");
+            mv = m != null && m.length() == 4 ? new int[]{m.getInt(0), m.getInt(1), m.getInt(2), m.getInt(3)} : null;
+            invalidate();
+        }
+        @Override protected void onDraw(Canvas c) {
+            if (grid == null) return;
+            float s = getWidth() / 8f;
+            p.setStyle(Paint.Style.FILL);
+            for (int r = 0; r < 8; r++) for (int k = 0; k < 8; k++) {
+                p.setColor(((r + k) % 2 == 0) ? Color.parseColor("#DFE7F3") : Color.parseColor("#5D82B5"));
+                c.drawRect(k * s, r * s, (k + 1) * s, (r + 1) * s, p);
+                if (unsure[r * 8 + k]) { p.setColor(Color.argb(150, 245, 158, 11)); c.drawRect(k * s, r * s, (k + 1) * s, (r + 1) * s, p); }
+            }
+            String glyphs = "KQRBNP";
+            String[] white = {"\u2654", "\u2655", "\u2656", "\u2657", "\u2658", "\u2659"}, black = {"\u265A", "\u265B", "\u265C", "\u265D", "\u265E", "\u265F"};
+            p.setTextAlign(Paint.Align.CENTER); p.setTextSize(s * 0.95f);
+            for (int r = 0; r < 8; r++) for (int k = 0; k < 8; k++) {
+                char ch = grid[r].charAt(k);
+                if (ch == '.') continue;
+                int i = glyphs.indexOf(Character.toUpperCase(ch));
+                if (i < 0) continue;
+                boolean w = Character.isUpperCase(ch);
+                float x = (k + 0.5f) * s, y = (r + 0.5f) * s + s * 0.32f;
+                p.setStyle(Paint.Style.FILL); p.setColor(w ? Color.WHITE : Color.parseColor("#111827"));
+                c.drawText(black[i], x, y, p);                    // filled glyph, coloured for the side
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(s * 0.06f); p.setColor(Color.parseColor("#0B1320"));
+                c.drawText(white[i], x, y, p);                    // thin outline so white pieces show on light squares
+            }
+            if (mv != null) {
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(s * 0.22f); p.setStrokeCap(Paint.Cap.ROUND); p.setColor(Color.argb(210, 34, 197, 94));
+                c.drawLine((mv[1] + 0.5f) * s, (mv[0] + 0.5f) * s, (mv[3] + 0.5f) * s, (mv[2] + 0.5f) * s, p);
+                p.setStyle(Paint.Style.FILL); c.drawCircle((mv[3] + 0.5f) * s, (mv[2] + 0.5f) * s, s * 0.22f, p);
+            }
+        }
+    }
+
     private void buildBubble() {
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         root = new LinearLayout(this);
@@ -286,15 +334,22 @@ public class BubbleService extends Service {
         cMoveRow = new LinearLayout(this);
         cMoveRow.setOrientation(LinearLayout.HORIZONTAL);
         cMoveRow.setGravity(Gravity.CENTER_VERTICAL);
-        cMove = label("", 32, C_TEXT, true);
-        cMoveRow.addView(cMove);
+        mini = new MiniBoard(this);
+        cMoveRow.addView(mini, new LinearLayout.LayoutParams(dp(116), dp(116)));
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        cMove = label("", 30, C_TEXT, true);
+        right.addView(cMove);
         cEval = label("", 13, C_GREEN, true);
         cEval.setPadding(dp(10), dp(3), dp(10), dp(3));
         LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ep.leftMargin = dp(12);
-        cMoveRow.addView(cEval, ep);
-        LinearLayout.LayoutParams mr = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        mr.topMargin = dp(6);
+        ep.topMargin = dp(4);
+        right.addView(cEval, ep);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        rl.leftMargin = dp(14);
+        cMoveRow.addView(right, rl);
+        LinearLayout.LayoutParams mr = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        mr.topMargin = dp(8);
         card.addView(cMoveRow, mr);
         cReason = label("", 14, Color.parseColor("#CBD5E1"), false);
         cReason.setLineSpacing(dp(2), 1f);
@@ -305,8 +360,8 @@ public class BubbleService extends Service {
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         fp.topMargin = dp(10);
         card.addView(cFoot, fp);
-        card.setOnClickListener(v -> { if (cardIsResult) { card.setVisibility(View.GONE); openApp(); } });
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(262), LinearLayout.LayoutParams.WRAP_CONTENT);
+        card.setOnClickListener(v -> { if (cardIsResult) { card.setVisibility(View.GONE); pendingMode = "fix"; openApp(); } });
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(290), LinearLayout.LayoutParams.WRAP_CONTENT);
         cp.topMargin = dp(8);
         root.addView(card, cp);
 
@@ -422,9 +477,10 @@ public class BubbleService extends Service {
             String err = o.optString("error", "");
             if (err.isEmpty()) {
                 int depth = o.optInt("depth", 0), wanted = o.optInt("wanted", depth), unsure = o.optInt("unsure", 0);
-                String foot = partial ? "Depth " + depth + " of " + wanted + "  ·  thinking deeper..." : "Depth " + depth + "  ·  tap to open the app";
+                String foot = partial ? "Depth " + depth + " of " + wanted + "  ·  thinking deeper..." : "Depth " + depth + "  ·  tap to check the board";
                 if (unsure > 5) foot += "  ·  not sure about " + unsure + " squares";
-                showResult(o.getString("san"), o.optString("eval", ""), o.optString("reason", ""), foot);
+                if (unsure > 3 && !partial) foot = "Check the little board: " + unsure + " squares are uncertain  \u00B7  tap to fix in the app";
+                showResult(o.getString("san"), o.optString("eval", ""), o.optString("reason", ""), foot, o);
                 JSONObject a = o.getJSONObject("arrow");
                 showArrow((float) a.getDouble("x1"), (float) a.getDouble("y1"), (float) a.getDouble("x2"), (float) a.getDouble("y2"));
             } else if (err.equals("teach")) {
@@ -510,8 +566,9 @@ public class BubbleService extends Service {
     }
 
     /** The answer: a big move, a coloured score chip and one line of why. */
-    private void showResult(String move, String eval, String reason, String foot) {
+    private void showResult(String move, String eval, String reason, String foot, JSONObject o) {
         if (card == null) return;
+        try { mini.set(o); } catch (Exception ignored) { mini.clear(); }
         cardIsResult = true;
         cMoveRow.setVisibility(View.VISIBLE);
         cMove.setText(move);

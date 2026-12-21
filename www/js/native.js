@@ -38,7 +38,10 @@ export function initNative(S) {
       const r = await P.takePending();
       let run = null;
       if (r.mode === "screen" && r.image) run = () => { window.__fromBubble = true; openWithImage(r.image, "screen"); };
-      else if (r.mode === "teach" && r.image) run = () => { window.__fromBubble = false; openWithImage(r.image, "screen", true); };
+      else if (r.mode === "fix" && r.image) {   // tapped the answer card: show the board it read so wrong squares can be fixed
+        let corners = null; try { const j = JSON.parse(r.corners || "null"); corners = j && j.corners && j.corners.length === 4 ? j.corners : null; } catch (e) { /* ignore */ }
+        run = () => { window.__fromBubble = true; openWithImage(r.image, "screen", { corners, side: r.side || "" }); };
+      }
       else if (r.mode === "camera") run = () => { window.__fromBubble = false; openCamera(); };
       if (!run) return;
       // the warning page always comes first when the app is starting up

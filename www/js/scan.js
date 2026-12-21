@@ -1,13 +1,14 @@
 import { Chess } from "../vendor/chess.js";
 import { loadCV, findBoard, warp, gridToPlacement, placementToGrid, guessFen, whiteAtBottom } from "./vision.js";
 import { readNet, patches, applyFixes, rememberFix } from "./recognise.js";
+import { addSample } from "./samples.js";
 
 const $ = (id) => document.getElementById(id);
 const GLYPH = { k: "\u265A", q: "\u265B", r: "\u265C", b: "\u265D", n: "\u265E", p: "\u265F" };
 const TEXT = "\uFE0E";
 const MAX = 1400;
 
-const st = { source: "photo", img: document.createElement("canvas"), corners: null, picking: null, stream: null, cv: null, grid: null, unsure: [], wab: true, sel: null, onPosition: () => {} };
+const st = { source: "photo", img: document.createElement("canvas"), corners: null, picking: null, stream: null, cv: null, grid: null, unsure: [], wab: true, sel: null, pinned: null, sidePref: null, warped: null, onPosition: () => {} };
 
 const show = (name) => { for (const id of ["scanStart", "scanPick", "scanFix"]) $(id).classList.toggle("hidden", id !== name); };
 const FIXES_KEY = "cc_fixes";
@@ -26,8 +27,13 @@ function setImage(src, w, h) {
 async function detect() {
   $("scanMsg").textContent = "Looking for the board...";
   st.picking = null; st.corners = null; draw();
+  const pin = st.pinned; st.pinned = null;
   try {
     st.cv = await loadCV();
+    if (pin) {   // the corners you marked on the bubble: no searching
+      st.corners = pin.map((q) => ({ x: q.x * st.img.width, y: q.y * st.img.height }));
+      $("scanMsg").textContent = "Using the corners you marked. Reading it..."; draw(); setTimeout(go, 50); return;
+    }
     st.corners = findBoard(st.cv, st.img);
     $("scanMsg").textContent = st.corners ? "Found the board (the green outline). Reading it..." : "Could not find the board by itself. Tap its four corners: top-left, top-right, bottom-right, bottom-left (as you see them).";
     if (!st.corners) startPicking();
@@ -63,7 +69,9 @@ async function go() {
   st.wab = orient === "auto" ? whiteAtBottom(res.grid) : orient !== "top";
   st.patches = res.patches; st.firstGrid = res.grid.map((r) => [...r]);
   st.grid = res.grid.map((r) => [...r]); st.unsure = res.unsure.map(([r, c]) => r * 8 + c);
-  $("fixSide").value = st.wab ? "w" : "b";          // the player at the bottom of the picture is assumed to be the one to move
+  st.warped = warped;
+  const sp = st.sidePref; st.sidePref = null;
+  $("fixSide").value = sp === "w" || sp === "b" ? sp : (st.wab ? "w" : "b");          // the player at the bottom of the picture is assumed to be the one to move
   renderFix();
   show("scanFix");
 }
@@ -109,6 +117,10 @@ function confirm() {
       else if (ch !== ".") rememberFix(fixes, st.patches[r * 8 + c], ch, 0.05);
     }
     saveFixes(fixes.slice(-400));
+  } catch (e) { /* ignore */ }
+  try {   // keep the board and the right answer so it can be used for training later
+    if (st.warped) addSample({ t: Date.now(), source: st.source, wab: st.wab, side: $("fixSide").value,
+      truth: st.grid.map((r) => r.join("")), read: st.firstGrid.map((r) => r.join("")), unsure: st.unsure.slice(), img: st.warped.toDataURL("image/jpeg", 0.85) });
   } catch (e) { /* ignore */ }
   const placement = gridToPlacement(st.grid, st.wab);
   const fen = guessFen(placement, $("fixSide").value);
@@ -156,8 +168,10 @@ $("scanClose").onclick = close;
 
 export function initScan(onPosition) { st.onPosition = onPosition; $("btnScan").onclick = () => { show("scanStart"); $("scanDlg").classList.remove("hidden"); }; }
 /** Used by the Android bubble: open the dialog with a picture that was already taken. */
-export function openWithImage(dataUrl, source, teachMode) {
-  st.source = source; $("scanDlg").classList.remove("hidden");
+export function openWithImage(dataUrl, source, opts) {
+  st.source = source;
+  st.pinned = opts && Array.isArray(opts.corners) && opts.corners.length === 4 ? opts.corners : null;
+  st.sidePref = opts && opts.side || null; $("scanDlg").classList.remove("hidden");
   const im = new Image(); im.onload = () => setImage(im, im.naturalWidth, im.naturalHeight); im.src = dataUrl;
 }
 export function openCamera() { $("scanDlg").classList.remove("hidden"); show("scanStart"); $("srcCamera").click(); }
